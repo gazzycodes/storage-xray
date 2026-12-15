@@ -45,8 +45,9 @@ class ScanAndFindTest {
     }
 
     @Test fun findsCopiesOldDownloadsBlurAndEmptyFolders(): Unit = runBlocking {
-        val payload = File(base, "seed.bin"); E2E.bytes(payload, 200_000, seed = 42)
-        payload.copyTo(File(download, "report.pdf"))
+        // Both copies sit in Download, so they count as same-place copies (one copy in another
+        // folder would make it a cross-app copy instead).
+        val payload = E2E.bytes(File(download, "report.pdf"), 200_000, seed = 42)
         payload.copyTo(File(download, "report (1).pdf"))
         val shot = E2E.photo(File(camera, "IMG_1.jpg"), seed = 3)
         shot.copyTo(File(whatsapp, "IMG-20240101-WA0001.jpg"))
