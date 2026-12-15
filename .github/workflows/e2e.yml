@@ -3,6 +3,9 @@ name: Emulator tests
 
 on:
   workflow_dispatch:
+  # Pushing to this branch runs them too, which helps before the workflow is on main.
+  push:
+    branches: [e2e-run]
 
 jobs:
   e2e:
