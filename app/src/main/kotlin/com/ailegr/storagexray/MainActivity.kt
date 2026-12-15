@@ -1,8 +1,63 @@
 package com.ailegr.storagexray
+
+import android.Manifest
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.material3.Text
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import com.ailegr.storagexray.shizuku.ShizukuShell
+import com.ailegr.storagexray.ui.XrayRoot
+import com.ailegr.storagexray.ui.XrayViewModel
+import com.ailegr.storagexray.ui.theme.XrayTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import rikka.shizuku.Shizuku
+
 class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { Text("hi") } }
+    private val vm: XrayViewModel by viewModels()
+    private var shizukuListener: Shizuku.OnRequestPermissionResultListener? = null
+    val route = MutableStateFlow("")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        route.value = intent?.getStringExtra(EXTRA_ROUTE) ?: ""
+        shizukuListener = runCatching { ShizukuShell.addPermissionListener { vm.checkShizuku(); if (it) vm.loadPrivateSizes() } }.getOrNull()
+        setContent { XrayTheme { XrayRoot(vm, route, ::askRuntime) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        route.value = intent.getStringExtra(EXTRA_ROUTE) ?: ""
+    }
+
+    override fun onResume() {
+        super.onResume()
+        vm.onResume()
+    }
+
+    override fun onDestroy() {
+        shizukuListener?.let { ShizukuShell.removePermissionListener(it) }
+        super.onDestroy()
+    }
+
+    /** Android 10 file permissions and Android 13+ notifications use the normal permission dialog. */
+    fun askRuntime(which: String) {
+        val perms = when (which) {
+            "files" -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            "notifications" -> if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
+            else -> emptyArray()
+        }
+        if (perms.isNotEmpty()) requestPermissions(perms, 10)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        vm.onResume()
+    }
+
+    companion object { const val EXTRA_ROUTE = "route" }
 }

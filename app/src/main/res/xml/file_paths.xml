@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="share" path="share/" />
+    <!-- So a file can be opened in another app for a closer look before deciding. -->
+    <external-path name="ext" path="." />
+    <root-path name="root" path="storage/" />
+</paths>

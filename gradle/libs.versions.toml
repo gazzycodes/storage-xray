@@ -41,6 +41,7 @@ shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizu
 exifinterface = { module = "androidx.exifinterface:exifinterface", version.ref = "exif" }
 media3-transformer = { module = "androidx.media3:media3-transformer", version.ref = "media3" }
 media3-common = { module = "androidx.media3:media3-common", version.ref = "media3" }
+media3-effect = { module = "androidx.media3:media3-effect", version.ref = "media3" }
 junit = { module = "junit:junit", version.ref = "junit" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 androidx-test-rules = { module = "androidx.test:rules", version.ref = "androidxTestRules" }

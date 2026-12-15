@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Storage X-ray</string>
+    <string name="widget_name">Storage X-ray</string>
+    <string name="widget_desc">How full your phone is and what grew</string>
+</resources>

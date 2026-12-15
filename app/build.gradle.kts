@@ -78,6 +78,7 @@ dependencies {
     implementation(libs.exifinterface)
     implementation(libs.media3.transformer)
     implementation(libs.media3.common)
+    implementation(libs.media3.effect)
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
