@@ -64,9 +64,10 @@ class Finders(
             rel[f.path] = r; cls[f.path] = c
             val inPrivate = r.startsWith("Android/data/", true) || r.startsWith("Android/obb/", true)
             if (!inPrivate) byCategory.merge(c.category, f.size, Long::plus) // already counted in app sizes
-            if (c.chat != null) {
-                chats.getOrPut(c.chat) { HashMap() }.merge(c.chatKind ?: ChatKind.OTHER, f.size, Long::plus)
-                if (c.sent) chatSent.merge(c.chat, f.size, Long::plus)
+            val chat = c.chat
+            if (chat != null) {
+                chats.getOrPut(chat) { HashMap() }.merge(c.chatKind ?: ChatKind.OTHER, f.size, Long::plus)
+                if (c.sent) chatSent.merge(chat, f.size, Long::plus)
             }
             val inAndroid = r.startsWith("Android/", ignoreCase = true)
             if (!inAndroid || c.chat != null) offerable += f

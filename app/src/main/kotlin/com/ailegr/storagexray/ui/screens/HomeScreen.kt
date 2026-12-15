@@ -77,9 +77,9 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
     val total = latest?.totalBytes ?: 0
     val used = latest?.usedBytes ?: 0
     // Ring parts: apps, then file categories from the last scan, then what's left (system and other).
-    val segs = buildList {
+    val segs = buildList<Pair<Long, Color>> {
         if (o.appsBytes > 0) add(o.appsBytes to X.Violet)
-        report?.byCategory?.let { by -> for (c in Category.entries) by[c]?.let { if (it > 0) add(it to X.category(c)) } }
+        report?.byCategory?.let { by -> for (c in Category.entries) { val b = by[c] ?: 0L; if (b > 0) add(b to X.category(c)) } }
         val known = sumOf { it.first }
         if (used > known) add((used - known) to X.Faint)
         if (total > used) add((total - used) to Color.Transparent)

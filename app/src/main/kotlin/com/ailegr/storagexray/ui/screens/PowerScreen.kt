@@ -239,6 +239,7 @@ fun PowerScreen(vm: XrayViewModel, nav: Nav) {
         dismissButton = { TextButton(onClick = { vm.revertDensity() }) { Text("Go back") } })
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UnusedRow(vm: XrayViewModel, a: AppRow, now: Long, ask: (String, () -> Unit) -> Unit) {
     val ctx = LocalContext.current
