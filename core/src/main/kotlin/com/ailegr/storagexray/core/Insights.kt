@@ -1,0 +1,110 @@
+package com.ailegr.storagexray.core
+
+enum class InsightKind { FORECAST, GROWER, REFILLER, JUMP, UNUSED_APP, ONLY_GROWS, WEEKDAY, NEW_APP, BIN_PENDING, CLEANED }
+
+/** One card on the X-ray screen. [pkg] or [path] says what to open when tapped. */
+data class Insight(
+    val kind: InsightKind,
+    val title: String,
+    val body: String,
+    val priority: Int,
+    val pkg: String? = null,
+    val path: String? = null,
+    val bytes: Long = 0,
+    val lessonId: String? = null,
+)
+
+/** Inputs the insight engine needs, gathered by the app. */
+data class InsightInput(
+    val history: List<Snapshot>,
+    val labels: Map<String, String>,
+    /** Package to the time it was last opened, from usage stats. Missing means unknown. */
+    val lastUsed: Map<String, Long>,
+    val refills: Map<String, RefillReport>,
+    val now: Long,
+    val zoneOffsetMs: Long,
+    val binPendingBytes: Long = 0,
+    val freedLast30Days: Long = 0,
+)
+
+object InsightEngine {
+    private val WEEKDAYS = listOf("Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays")
+
+    fun build(input: InsightInput): List<Insight> {
+        val out = mutableListOf<Insight>()
+        val h = input.history.sortedBy { it.time }
+        val latest = h.lastOrNull() ?: return out
+        fun label(pkg: String) = input.labels[pkg] ?: pkg
+
+        when (val f = Forecast.forecast(h)) {
+            is ForecastResult.FillingUp -> {
+                val days = ((f.fullAt - input.now) / Units.DAY_MS).coerceAtLeast(0)
+                out += Insight(InsightKind.FORECAST,
+                    if (f.alreadyFull) "Your phone is nearly full" else "Full in about $days days",
+                    "Used space grows by about ${Units.bytes(f.perDay)} a day.", if (days < 14) 100 else 60,
+                    lessonId = Lessons.FORECAST.id)
+            }
+            is ForecastResult.Steady -> if (h.size >= Forecast.MIN_POINTS) out += Insight(InsightKind.FORECAST,
+                "Not filling up", "Used space has been steady over the last two weeks.", 10, lessonId = Lessons.FORECAST.id)
+            is ForecastResult.NotEnoughData -> {}
+        }
+
+        val week = Growth.recentAppChanges(h, 7 * Units.DAY_MS)
+        week.filter { !it.isNew && it.delta >= 100 * Units.MB }.take(3).forEachIndexed { i, c ->
+            out += Insight(InsightKind.GROWER, "${label(c.key)} grew ${Units.delta(c.delta)} this week",
+                "Mostly its ${c.mainPart}.", 80 - i * 5, pkg = c.key, bytes = c.delta)
+        }
+        week.filter { it.isNew && it.after >= 200 * Units.MB }.take(2).forEach { c ->
+            out += Insight(InsightKind.NEW_APP, "${label(c.key)} is new and takes ${Units.bytes(c.after)}",
+                "Installed in the last week.", 40, pkg = c.key, bytes = c.after)
+        }
+
+        for ((pkg, r) in input.refills) {
+            if (r.verdict == RefillVerdict.REFILLER || r.verdict == RefillVerdict.LIKELY_REFILLER) {
+                val cache = latest.apps[pkg]?.cacheBytes ?: 0
+                val days = r.typicalDays?.let { if (it < 1) "within a day" else "within ${kotlin.math.ceil(it).toInt()} days" } ?: "soon"
+                out += Insight(InsightKind.REFILLER, "Clearing ${label(pkg)} doesn't last",
+                    "Its cache came back $days after you cleared it. Cap it in the app instead.", 75, pkg = pkg, bytes = cache,
+                    lessonId = Lessons.REFILL.id)
+            }
+        }
+
+        Growth.jumps(h.filter { it.time >= input.now - 3 * Units.DAY_MS }).take(2).forEach { (_, c) ->
+            val isApp = latest.apps.containsKey(c.key) || c.key.contains('.') && !c.key.contains('/')
+            out += Insight(InsightKind.JUMP, "${if (isApp) label(c.key) else c.key.substringAfterLast('/')} jumped ${Units.delta(c.delta)}",
+                "In a single snapshot.", 70, pkg = if (isApp) c.key else null, path = if (isApp) null else c.key, bytes = c.delta)
+        }
+
+        latest.apps.values.filter { it.total >= 500 * Units.MB }.forEach { a ->
+            val used = input.lastUsed[a.pkg] ?: return@forEach
+            val days = (input.now - used) / Units.DAY_MS
+            if (days >= 30) out += Insight(InsightKind.UNUSED_APP, "${label(a.pkg)} takes ${Units.bytes(a.total)}",
+                "Not opened for $days days.", 50, pkg = a.pkg, bytes = a.total)
+        }
+
+        val folderKeys = latest.folders.keys
+        folderKeys.mapNotNull { k ->
+            val series = h.mapNotNull { s -> s.folders[k]?.let { Point(s.time, it) } }
+            if (Growth.onlyGrows(series)) k to Growth.perDay(series) else null
+        }.sortedByDescending { it.second }.take(2).forEach { (k, perDay) ->
+            out += Insight(InsightKind.ONLY_GROWS, "${k.substringAfterLast('/')} only ever grows",
+                "About ${Units.bytes(perDay)} a day, and it never shrinks.", 45, path = k)
+        }
+
+        val used = h.map { Point(it.time, it.usedBytes) }
+        if (used.size >= 8 && used.last().time - used.first().time >= 14 * Units.DAY_MS) {
+            val wd = Growth.byWeekday(used, input.zoneOffsetMs)
+            val top = wd.indices.maxByOrNull { wd[it] }!!
+            val avg = wd.filter { it > 0 }.average().takeIf { !it.isNaN() } ?: 0.0
+            if (wd[top] > 200 * Units.MB && wd[top] > avg * 1.8) out += Insight(InsightKind.WEEKDAY,
+                "Your phone fills up most on ${WEEKDAYS[top]}", "About ${Units.bytes(wd[top])} on a typical ${WEEKDAYS[top].dropLast(1)}.", 30)
+        }
+
+        if (input.binPendingBytes > 0) out += Insight(InsightKind.BIN_PENDING, "${Units.bytes(input.binPendingBytes)} waiting in the safe bin",
+            "It frees as each item reaches 7 days. Empty it any time.", 20, lessonId = Lessons.SAFE_BIN.id)
+        if (input.freedLast30Days >= 500 * Units.MB) out += Insight(InsightKind.CLEANED, "You freed ${Units.bytes(input.freedLast30Days)} this month",
+            "Share it, or keep going.", 15)
+
+        return out.sortedByDescending { it.priority }
+    }
+}
