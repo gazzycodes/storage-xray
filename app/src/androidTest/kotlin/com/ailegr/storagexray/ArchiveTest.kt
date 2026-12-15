@@ -4,7 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ailegr.storagexray.archive.ArchiveServer
 import com.ailegr.storagexray.core.FileEntry
 import java.io.File
-import java.net.HttpURLConnection
+import java.net.Socket
 import java.net.URL
 import java.util.zip.ZipInputStream
 import org.junit.After
@@ -24,11 +24,27 @@ class ArchiveTest {
     @Before fun setUp() { E2E.grantAccess(); E2E.clean(dir) }
     @After fun tearDown() { server?.stop(); E2E.clean(dir) }
 
-    private fun get(url: String, cookie: String? = null): HttpURLConnection =
-        (URL(url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = false; connectTimeout = 5000; readTimeout = 10000
-            cookie?.let { setRequestProperty("Cookie", it) }
+    /** A bare HTTP/1.1 GET over a socket, like a browser on the computer would send. */
+    private class Res(val code: Int, val headers: Map<String, String>, val body: ByteArray) {
+        fun header(name: String) = headers[name.lowercase()]
+        val text get() = String(body)
+    }
+
+    private fun get(url: String, cookie: String? = null): Res {
+        val u = URL(url)
+        Socket(u.host, u.port).use { s ->
+            s.soTimeout = 15_000
+            val path = u.file.ifEmpty { "/" }
+            s.getOutputStream().write(("GET $path HTTP/1.1\r\nHost: ${u.host}:${u.port}\r\n" +
+                (cookie?.let { "Cookie: $it\r\n" } ?: "") + "Connection: close\r\n\r\n").toByteArray())
+            val all = s.getInputStream().readBytes()
+            val split = (0 until all.size - 3).first { all[it] == '\r'.code.toByte() && all[it + 1] == '\n'.code.toByte() && all[it + 2] == '\r'.code.toByte() && all[it + 3] == '\n'.code.toByte() }
+            val head = String(all, 0, split).split("\r\n")
+            val code = head[0].split(' ')[1].toInt()
+            val headers = head.drop(1).associate { it.substringBefore(':').trim().lowercase() to it.substringAfter(':').trim() }
+            return Res(code, headers, all.copyOfRange(split + 4, all.size))
         }
+    }
 
     @Test fun codeGatesDownloadsAndFilesArriveWhole() {
         assumeTrue("needs a Wi-Fi address", ArchiveServer.lanAddress() != null)
@@ -42,28 +58,28 @@ class ArchiveTest {
 
         // Without the code nothing is served.
         val locked = get("${st.url}/f/0")
-        assertEquals(200, locked.responseCode)
-        assertTrue(locked.inputStream.bufferedReader().readText().contains("code"))
+        assertEquals(200, locked.code)
+        assertTrue(locked.text.contains("code"))
 
-        val wrong = get("${st.url}/?code=000000").also { it.responseCode }
-        assertTrue(wrong.getHeaderField("Set-Cookie") == null)
+        val wrong = get("${st.url}/?code=000000")
+        assertTrue(wrong.header("Set-Cookie") == null)
 
         val ok = get("${st.url}/?code=${st.code}")
-        assertEquals(303, ok.responseCode)
-        val cookie = ok.getHeaderField("Set-Cookie").substringBefore(';')
+        assertEquals(303, ok.code)
+        val cookie = ok.header("Set-Cookie")!!.substringBefore(';')
 
         val f0 = get("${st.url}/f/0", cookie)
-        assertEquals(200, f0.responseCode)
-        assertArrayEquals(a.readBytes(), f0.inputStream.readBytes())
+        assertEquals(200, f0.code)
+        assertArrayEquals(a.readBytes(), f0.body)
         Thread.sleep(200)
         assertTrue(s.state.value.done.contains(a.absolutePath))
 
         val zip = get("${st.url}/all.zip", cookie)
         val names = mutableListOf<String>()
-        ZipInputStream(zip.inputStream).use { z -> while (true) { val e = z.nextEntry ?: break; names += e.name; z.readBytes() } }
+        ZipInputStream(zip.body.inputStream()).use { z -> while (true) { val e = z.nextEntry ?: break; names += e.name; z.readBytes() } }
         assertEquals(listOf("one.bin", "one (2).bin"), names)
 
-        assertEquals(404, get("${st.url}/f/9", cookie).responseCode)
-        assertEquals(404, get("${st.url}/../../etc/passwd", cookie).responseCode)
+        assertEquals(404, get("${st.url}/f/9", cookie).code)
+        assertEquals(404, get("${st.url}/../../etc/passwd", cookie).code)
     }
 }

@@ -30,7 +30,7 @@ class ScanAndFindTest {
     @Before fun setUp() { E2E.grantAccess(); tearDown() }
     @After fun tearDown() { E2E.clean(base, download, File(E2E.root, "WhatsApp"), camera) }
 
-    @Test fun scannerCountsSizesAndSkipsTheBin() = runBlocking {
+    @Test fun scannerCountsSizesAndSkipsTheBin(): Unit = runBlocking {
         E2E.bytes(File(base, "a/b/c/deep.bin"), 30_000)
         E2E.bytes(File(base, "a/top.bin"), 20_000)
         File(base, "empty/inner").mkdirs()
@@ -44,7 +44,7 @@ class ScanAndFindTest {
         File(E2E.root, ".StorageXrayBin/999__hidden.bin").delete()
     }
 
-    @Test fun findsCopiesOldDownloadsBlurAndEmptyFolders() = runBlocking {
+    @Test fun findsCopiesOldDownloadsBlurAndEmptyFolders(): Unit = runBlocking {
         val payload = File(base, "seed.bin"); E2E.bytes(payload, 200_000, seed = 42)
         payload.copyTo(File(download, "report.pdf"))
         payload.copyTo(File(download, "report (1).pdf"))
@@ -82,7 +82,7 @@ class ScanAndFindTest {
         assertTrue(r.groups.flatMap { it.candidates }.none { it.file.path.contains("/Android/data/") })
     }
 
-    @Test fun snapshotsAreStoredAndRead() = runBlocking {
+    @Test fun snapshotsAreStoredAndRead(): Unit = runBlocking {
         val db = Db.get(E2E.ctx)
         val before = db.snapshotCount()
         val s = FileScanner().scan(Volumes.list(E2E.ctx))

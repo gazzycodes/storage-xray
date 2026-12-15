@@ -7,6 +7,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.ailegr.storagexray.data.Prefs
+import java.util.regex.Pattern
 import org.junit.Assert.assertNotNull
 import org.junit.Before
 import org.junit.Test
@@ -25,17 +26,18 @@ class UiSmokeTest {
         device.wait(Until.hasObject(By.pkg(E2E.ctx.packageName).depth(0)), 10_000)
     }
 
-    private fun need(text: String, timeout: Long = 15_000) =
-        assertNotNull("expected \"$text\" on screen", device.wait(Until.findObject(By.textContains(text)), timeout))
+    /** Waits for text matching [regex], ignoring case. */
+    private fun need(regex: String, timeout: Long = 15_000) =
+        assertNotNull("expected /$regex/ on screen", device.wait(Until.findObject(By.text(Pattern.compile("(?is).*($regex).*"))), timeout))
 
     @Test fun everyTabOpens() {
-        need("Storage X-ray")
+        need("storage x-ray")
         // Wait for the first scan to finish so the screens have data.
-        device.wait(Until.gone(By.textContains("Looking through")), 120_000)
+        device.wait(Until.gone(By.text(Pattern.compile("(?i).*(scanning|looking through).*"))), 180_000)
         device.findObject(By.text("Apps"))?.click(); need("apps ·")
-        device.findObject(By.text("Clean"))?.click(); need("Clean")
-        device.findObject(By.text("Power"))?.click(); need("Shizuku")
-        device.findObject(By.text("X-ray"))?.click(); need("Storage X-ray")
+        device.findObject(By.text("Clean"))?.click(); need("safe to remove|scan now|all clear|allow access")
+        device.findObject(By.text("Power"))?.click(); need("shizuku mode")
+        device.findObject(By.text("X-ray"))?.click(); need("storage x-ray")
         device.pressBack()
     }
 
