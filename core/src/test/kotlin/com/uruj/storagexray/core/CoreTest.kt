@@ -144,6 +144,41 @@ class RefillTest {
         assertEquals(RefillVerdict.UNKNOWN, Refill.analyse(reinstall, 4 * DAY_MS, RefillBucket.DATA, reinstalledAt = DAY_MS).verdict)
     }
 
+    @Test fun dropInsideItsWeekIsWatchedWithProgress() {
+        // Spotify cleared today: data fell 720 MB, and 180 MB has come back.
+        val s = listOf(p(0.0, 2720), p(1.0, 2000), p(1.5, 2180))
+        val r = Refill.analyse(s, (1.5 * DAY_MS).toLong(), RefillBucket.DATA)
+        assertEquals(RefillVerdict.UNKNOWN, r.verdict)
+        assertNotNull(r.pending)
+        assertEquals(0.25, r.pendingBack, 0.01)
+        val t = InsightEngine.watchText(r, "com.spotify.music", "Spotify", (1.5 * DAY_MS).toLong())!!
+        assertEquals("Watching Spotify for a refill", t.title)
+        assertTrue(t.body, t.body.startsWith("Its song cache (kept in its data) dropped by 720 MB today. It's back to 25% of that so far."))
+        // The insight shows only while no refiller card covers the app.
+        val snap = Snapshot((1.5 * DAY_MS).toLong(), 100 * GB, 50 * GB)
+        val cards = InsightEngine.build(InsightInput(listOf(snap), mapOf("com.spotify.music" to "Spotify"), emptyMap(), emptyMap(),
+            snap.time, 0, watching = mapOf("com.spotify.music" to r)))
+        assertEquals(1, cards.count { it.kind == InsightKind.WATCHING })
+        // A week later with no refill, the watch ends and clearing counts as having helped.
+        val late = Refill.analyse(s, 9 * DAY_MS, RefillBucket.DATA)
+        assertEquals(null, late.pending)
+        assertEquals(RefillVerdict.CLEARING_HELPS, late.verdict)
+        // Once it is back, there is a refill and no watch.
+        val back = Refill.analyse(s + p(3.0, 2600), 3 * DAY_MS, RefillBucket.DATA)
+        assertEquals(null, back.pending)
+        assertEquals(RefillVerdict.LIKELY_REFILLER, back.verdict)
+    }
+
+    @Test fun stoppedBackgroundSnapshotsAreSaid() {
+        val now = 10 * DAY_MS
+        val snap = Snapshot(now, 100 * GB, 50 * GB)
+        fun cards(first: Long, bg: Long) = InsightEngine.build(InsightInput(listOf(snap), emptyMap(), emptyMap(), emptyMap(), now, 0,
+            lastBackground = bg, firstSnapshot = first)).filter { it.kind == InsightKind.PAUSED }
+        assertEquals(1, cards(now - 3 * DAY_MS, now - 2 * DAY_MS).size)
+        assertEquals(0, cards(now - 3 * DAY_MS, now - 5 * Units.HOUR_MS).size)
+        assertEquals(0, cards(now - 3 * Units.HOUR_MS, 0).size) // first day: too early to tell
+    }
+
     @Test fun pickPrefersTheStrongerBucketAndCacheOnATie() {
         val cache = Refill.analyse(listOf(p(0.0, 1000), p(1.0, 10), p(3.0, 800)), 4 * DAY_MS)
         val data = Refill.analyse(listOf(p(0.0, 2000), p(1.0, 1000), p(3.0, 1900)), 4 * DAY_MS, RefillBucket.DATA)

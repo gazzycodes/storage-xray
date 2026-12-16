@@ -1,6 +1,6 @@
 package com.uruj.storagexray.core
 
-enum class InsightKind { FORECAST, GROWER, REFILLER, JUMP, UNUSED_APP, ONLY_GROWS, WEEKDAY, NEW_APP, BIN_PENDING, CLEANED, BIG_CACHE, BIG_APP, NEARLY_FULL }
+enum class InsightKind { FORECAST, GROWER, REFILLER, JUMP, UNUSED_APP, ONLY_GROWS, WEEKDAY, NEW_APP, BIN_PENDING, CLEANED, BIG_CACHE, BIG_APP, NEARLY_FULL, WATCHING, PAUSED }
 
 /** How sure a card is. Measured cards show plain numbers from Android; the others say so on the card. */
 enum class Confidence(val tag: String?) {
@@ -37,9 +37,17 @@ data class InsightInput(
     val freedLast30Days: Long = 0,
     /** Package to its real install time, for apps the user installed. Only these can be called new. */
     val installedAt: Map<String, Long> = emptyMap(),
+    /** Apps with a drop whose week is still running, from either bucket. */
+    val watching: Map<String, RefillReport> = emptyMap(),
+    /** When the last background snapshot ran, or 0 if none yet. */
+    val lastBackground: Long = 0,
+    /** When Storage X-ray took its first snapshot. */
+    val firstSnapshot: Long = 0,
 )
 
 object InsightEngine {
+    /** Snapshots run every 6 hours; a day without one means they are being stopped. */
+    const val PAUSED_AFTER_MS = 24 * Units.HOUR_MS
     private val WEEKDAYS = listOf("Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays")
 
     private fun daysText(d: Double?) = d?.let { if (it < 1) "within a day" else "within ${kotlin.math.ceil(it).toInt()} days" } ?: "soon"
@@ -82,6 +90,28 @@ object InsightEngine {
                 "If you deleted downloads or chats on purpose, ignore this.", dropped, Confidence.LIKELY)
     }
 
+    fun ago(t: Long, now: Long): String = when (val d = ((now - t) / Units.DAY_MS).toInt()) {
+        0 -> "today"; 1 -> "yesterday"; else -> "$d days ago"
+    }
+
+    /** Shown while a drop's week runs, so the app never looks as if it forgot. */
+    fun watchText(r: RefillReport, pkg: String, label: String, now: Long): RefillText? {
+        val e = r.pending ?: return null
+        val dropped = e.sizeBefore - e.sizeAfterClear
+        val pct = (r.pendingBack * 100).toInt()
+        val what = when {
+            r.bucket == RefillBucket.CACHE -> "Its cache"
+            KnownApps.tip(pkg)?.cacheInData != null -> "Its ${KnownApps.tip(pkg)!!.cacheInData} (kept in its data)"
+            else -> "Its data"
+        }
+        val maybe = if (r.bucket == RefillBucket.DATA && KnownApps.tip(pkg)?.cacheInData == null) " If you deleted downloads or chats on purpose, this only shows whether they came back." else ""
+        val left = ((Refill.WINDOW_MS - (now - e.clearedAt)) / Units.DAY_MS).toInt().coerceAtLeast(0)
+        return RefillText("Watching $label for a refill",
+            "$what dropped by ${Units.bytes(dropped)} ${ago(e.clearedAt, now)}. It's back to $pct% of that so far. " +
+                "If it returns within a week, clearing it doesn't last.${if (left > 0) " $left days of watching left." else ""}$maybe",
+            dropped, Confidence.MEASURED)
+    }
+
     fun build(input: InsightInput): List<Insight> {
         val out = mutableListOf<Insight>()
         val h = input.history.sortedBy { it.time }
@@ -120,6 +150,21 @@ object InsightEngine {
             val t = refillText(r, pkg, label(pkg))
             out += Insight(InsightKind.REFILLER, t.title, t.body, 75, pkg = pkg, bytes = t.bytes,
                 lessonId = Lessons.REFILL.id, confidence = t.confidence)
+        }
+
+        for ((pkg, r) in input.watching) {
+            if (out.any { it.kind == InsightKind.REFILLER && it.pkg == pkg }) continue
+            val t = watchText(r, pkg, label(pkg), input.now) ?: continue
+            out += Insight(InsightKind.WATCHING, t.title, t.body, 42, pkg = pkg, bytes = t.bytes, lessonId = Lessons.REFILL.id)
+        }
+
+        // Growth and refills need snapshots between visits. Say so when the background ones stopped.
+        if (input.firstSnapshot > 0 && input.now - input.firstSnapshot > PAUSED_AFTER_MS &&
+            input.now - input.lastBackground > PAUSED_AFTER_MS) {
+            out += Insight(InsightKind.PAUSED, "Background snapshots have stopped",
+                (if (input.lastBackground > 0) "The last one ran ${ago(input.lastBackground, input.now)}. " else "None has run yet. ") +
+                    "Android may be pausing Storage X-ray in the background, so growth and refills between your visits are missed. " +
+                    "Tap here for App info, then set its battery use to Unrestricted.", 95)
         }
 
         Growth.jumps(h.filter { it.time >= input.now - 3 * Units.DAY_MS }).take(2).forEach { (_, c) ->

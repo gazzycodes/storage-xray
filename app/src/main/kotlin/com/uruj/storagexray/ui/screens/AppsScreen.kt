@@ -105,6 +105,7 @@ private fun AppListRow(r: AppRow, max: Long, onClick: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(r.info.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val tags = buildList {
+                        if (r.watch != null && r.refill?.isRefiller != true) add("watching for a refill")
                         if (r.refill?.isRefiller == true) add(if (r.refill.bucket == com.uruj.storagexray.core.RefillBucket.DATA) "refills its data" else "refills its cache")
                         if (!r.info.enabled) add("frozen")
                         if (r.budget?.over == true) add("over budget")

@@ -181,6 +181,8 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
                 when {
                     it.pkg != null -> nav.go(Screen.App(it.pkg!!))
                     it.path != null -> nav.go(Screen.Explorer(it.path))
+                    it.kind == InsightKind.PAUSED -> runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:" + ctx.packageName))) }
                     it.kind == InsightKind.BIN_PENDING -> nav.go(Screen.Bin)
                     it.kind == InsightKind.CLEANED -> shareCard()
                     it.lessonId != null -> lesson = it.lessonId
@@ -194,7 +196,7 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
                 if (o.weekApps.isEmpty() && o.weekFolders.isEmpty()) Text("This fills in after a few snapshots. Come back tomorrow.", style = MaterialTheme.typography.bodyMedium)
                 o.weekApps.filter { !it.isNew }.take(6).forEach { c ->
                     val dataName = com.uruj.storagexray.core.KnownApps.tip(c.key)?.cacheInData?.let { "$it in data" } ?: "data"
-                    ChangeRow(vm.label(c.key), c.parts(dataName), c.delta, pkg = c.key) { nav.go(Screen.App(c.key)) }
+                    ChangeRow(vm.label(c.key), if (c.isGone) "uninstalled" else c.parts(dataName), c.delta, pkg = c.key) { nav.go(Screen.App(c.key)) }
                 }
                 o.weekFolders.take(4).forEach { c ->
                     val name = FolderNames.name(c.key, vm.labels())

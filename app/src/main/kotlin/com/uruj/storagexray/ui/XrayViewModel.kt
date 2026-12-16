@@ -89,6 +89,8 @@ data class AppRow(
     val lastUsed: Long?,
     val refill: RefillReport?,
     val budget: Budget?,
+    /** A drop still inside its week, waiting to see whether it comes back. */
+    val watch: RefillReport? = null,
 )
 
 /** Everything the X-ray tab shows. */
@@ -248,14 +250,18 @@ class XrayViewModel(app: Application) : AndroidViewModel(app) {
         // Watch both of Android's buckets: some apps (Spotify) keep their cache inside their data.
         val caches = db.allCacheSeries(now - 60 * Units.DAY_MS)
         val datas = db.allDataSeries(now - 60 * Units.DAY_MS)
+        val watching = HashMap<String, RefillReport>()
         val refills = (caches.keys + datas.keys).mapNotNull { pkg ->
             val c = caches[pkg]?.let { Refill.analyse(it, now, RefillBucket.CACHE, installed[pkg]) }
             val d = datas[pkg]?.let { Refill.analyse(it, now, RefillBucket.DATA, installed[pkg]) }
+            // A drop in both buckets at once (Clear storage) is watched in cache, Android's own label.
+            (listOfNotNull(c, d).firstOrNull { it.pending != null })?.let { watching[pkg] = it }
             Refill.pick(c, d)?.let { pkg to it }
         }.toMap()
         val binItems = bin.items()
         val freed30 = db.freedSince(now - 30 * Units.DAY_MS)
-        val insights = InsightEngine.build(InsightInput(history, labels, lastUsed, refills, now, zone, binItems.sumOf { it.size }, freed30, installed))
+        val insights = InsightEngine.build(InsightInput(history, labels, lastUsed, refills, now, zone, binItems.sumOf { it.size }, freed30, installed,
+            watching = watching, lastBackground = db.lastSnapshotAt("background"), firstSnapshot = db.firstSnapshotAt()))
         val latest = history.lastOrNull()
         val week = Growth.recentAppChanges(history, 7 * Units.DAY_MS)
         val folderWeek = latest?.let { l -> Growth.baseline(history.filter { it.folders.isNotEmpty() }, now - 7 * Units.DAY_MS)?.takeIf { it.time != l.time && l.folders.isNotEmpty() }?.let { Growth.explainFolders(Growth.folderChanges(it, l)) } } ?: emptyList()
@@ -284,7 +290,7 @@ class XrayViewModel(app: Application) : AndroidViewModel(app) {
         val budgets = db.budgets().associateBy { it.key }
         val weekBy = week.associateBy { it.key }
         _apps.value = infos.map { i ->
-            AppRow(i, latest?.apps?.get(i.pkg), weekBy[i.pkg]?.delta ?: 0, lastUsed[i.pkg], refills[i.pkg], budgets[i.pkg])
+            AppRow(i, latest?.apps?.get(i.pkg), weekBy[i.pkg]?.delta ?: 0, lastUsed[i.pkg], refills[i.pkg], budgets[i.pkg], watching[i.pkg])
         }.sortedByDescending { it.size?.total ?: 0 }
         _bin.value = binItems
         _rules.value = db.rules()

@@ -117,6 +117,18 @@ fun AppDetailScreen(vm: XrayViewModel, nav: Nav, pkg: String) {
                 }
             }
         }
+        val watch = row?.watch
+        val wt = watch?.let { com.uruj.storagexray.core.InsightEngine.watchText(it, pkg, label, System.currentTimeMillis()) }
+        if (watch != null && wt != null) item {
+            SectionHeader("Refill watch")
+            Panel(glow = true) {
+                Text(wt.title, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                StackBar(listOf((watch.pendingBack * 1000).toLong() to X.Amber, ((1 - watch.pendingBack) * 1000).toLong() to X.Faint), height = 8.dp)
+                Spacer(Modifier.height(6.dp))
+                Text(wt.body, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
         val refill = row?.refill
         if (refill != null && refill.verdict != RefillVerdict.UNKNOWN || tip != null) item {
             SectionHeader("What to do about it")

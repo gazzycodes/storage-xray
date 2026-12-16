@@ -77,6 +77,16 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xray.db", nu
         if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0L
     }
 
+    /** When a snapshot with this reason last ran, or 0. */
+    fun lastSnapshotAt(reason: String): Long = readableDatabase.rawQuery("SELECT MAX(time) FROM snapshots WHERE reason=?", arrayOf(reason)).use {
+        if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0L
+    }
+
+    /** When the first snapshot still kept was taken, or 0. */
+    fun firstSnapshotAt(): Long = readableDatabase.rawQuery("SELECT MIN(time) FROM snapshots", null).use {
+        if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0L
+    }
+
     fun snapshotCount(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM snapshots", null).use { it.moveToFirst(); it.getInt(0) }
 
     /** Snapshots since [since], with apps and folders filled in. */
@@ -152,15 +162,17 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xray.db", nu
      */
     fun thin(now: Long, zoneOffsetMs: Long) {
         val db = writableDatabase
-        val rows = mutableListOf<Pair<Long, Long>>()
-        db.rawQuery("SELECT id,time FROM snapshots WHERE time<? ORDER BY time", arrayOf((now - 30 * Units.DAY_MS).toString())).use {
-            while (it.moveToNext()) rows += it.getLong(0) to it.getLong(1)
+        val rows = mutableListOf<Triple<Long, Long, Boolean>>()
+        // Keep the day's last snapshot that has app sizes, so a day never thins down to one taken without usage access.
+        db.rawQuery("SELECT s.id,s.time,EXISTS(SELECT 1 FROM app_sizes a WHERE a.snap=s.id) FROM snapshots s WHERE s.time<? ORDER BY s.time",
+            arrayOf((now - 30 * Units.DAY_MS).toString())).use {
+            while (it.moveToNext()) rows += Triple(it.getLong(0), it.getLong(1), it.getInt(2) == 1)
         }
         val keep = HashSet<Long>()
-        rows.groupBy { (_, t) ->
+        rows.groupBy { (_, t, _) ->
             val day = Math.floorDiv(t + zoneOffsetMs, Units.DAY_MS)
             if (t < now - 365 * Units.DAY_MS) "w" + Math.floorDiv(day, 7L) else "d$day"
-        }.values.forEach { keep += it.last().first }
+        }.values.forEach { g -> keep += (g.lastOrNull { it.third } ?: g.last()).first }
         val drop = rows.map { it.first }.filter { it !in keep }
         if (drop.isEmpty()) return
         db.beginTransaction()

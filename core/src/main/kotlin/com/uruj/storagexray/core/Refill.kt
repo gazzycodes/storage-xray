@@ -35,6 +35,10 @@ data class RefillReport(
     val events: List<RefillEvent>,
     val typicalDays: Double?,
     val bucket: RefillBucket = RefillBucket.CACHE,
+    /** The latest drop, while its week is still running and it hasn't come back yet. */
+    val pending: RefillEvent? = null,
+    /** How far the pending drop has come back, 0 to 1, from the newest point. */
+    val pendingBack: Double = 0.0,
 ) {
     val refills: Int get() = events.count { it.refilledAt != null }
     val isRefiller: Boolean get() = verdict == RefillVerdict.REFILLER || verdict == RefillVerdict.LIKELY_REFILLER
@@ -102,7 +106,13 @@ object Refill {
             else -> RefillVerdict.UNKNOWN
         }
         val typical = refills.mapNotNull { it.daysToRefill }.sorted().let { if (it.isEmpty()) null else it[it.size / 2] }
-        return RefillReport(verdict, events, typical, bucket)
+        val open = events.lastOrNull()?.takeIf { it.refilledAt == null && now - it.clearedAt <= WINDOW_MS }
+        val back = open?.let { e ->
+            val gap = (e.sizeBefore - e.sizeAfterClear).toDouble()
+            val cur = s.last().value
+            if (gap <= 0) 0.0 else ((cur - e.sizeAfterClear) / gap).coerceIn(0.0, 1.0)
+        } ?: 0.0
+        return RefillReport(verdict, events, typical, bucket, open, back)
     }
 
     /** The stronger of an app's cache and data reports. On a tie, cache wins: it is measured, not guessed. */

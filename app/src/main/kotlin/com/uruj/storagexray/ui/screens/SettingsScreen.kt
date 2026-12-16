@@ -100,8 +100,17 @@ fun SettingsScreen(vm: XrayViewModel, nav: Nav) {
             Panel {
                 Text("${o.snapshots} snapshots" + if (o.firstSnapshot > 0) " since ${DateFormat.getDateInstance().format(Date(o.firstSnapshot))}" else "",
                     style = MaterialTheme.typography.bodyMedium)
-                if (p.lastSnapshotAttempt > 0) Text("Last background check ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(p.lastSnapshotAttempt))}",
-                    style = MaterialTheme.typography.bodySmall)
+                val lastBg = remember(o.snapshots) { vm.db.lastSnapshotAt("background") }
+                Text(if (lastBg > 0) "Last background snapshot ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(lastBg))}"
+                    else "No background snapshot yet. They run about every 6 hours.", style = MaterialTheme.typography.bodySmall)
+                val pm = ctx.getSystemService(android.os.PowerManager::class.java)
+                val free = pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true
+                Text(if (free) "Battery use: Unrestricted. Background snapshots can run on time."
+                    else "Battery use: Optimized. Android may delay or skip background snapshots. Tap to set it to Unrestricted in App info.",
+                    color = if (free) X.Dim else X.Amber, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 4.dp).clickable(enabled = !free) {
+                        runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + ctx.packageName))) }
+                    })
                 if (p.lastSnapshotError.isNotBlank()) Text("Last problem: ${p.lastSnapshotError}", color = X.Amber, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
