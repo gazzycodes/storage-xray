@@ -57,7 +57,7 @@ object InsightEngine {
                 "Mostly its ${c.mainPart}.", 80 - i * 5, pkg = c.key, bytes = c.delta)
         }
         // "New" comes from Android's own install date, never from an app missing in an older snapshot.
-        latest.apps.values.filter { a -> (input.installedAt[a.pkg] ?: 0) >= input.now - 7 * Units.DAY_MS && a.total >= 200 * Units.MB }
+        latest.apps.values.filter { a -> input.installedAt[a.pkg]?.let { it >= input.now - 7 * Units.DAY_MS } == true && a.total >= 200 * Units.MB }
             .sortedByDescending { it.total }.take(2).map { Change(it.pkg, 0, it.total, isNew = true) }.forEach { c ->
             out += Insight(InsightKind.NEW_APP, "${label(c.key)} is new and takes ${Units.bytes(c.after)}",
                 "Installed in the last week.", 40, pkg = c.key, bytes = c.after)
