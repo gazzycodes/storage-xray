@@ -62,40 +62,127 @@ import androidx.compose.ui.unit.sp
 import com.ailegr.storagexray.core.Point
 import com.ailegr.storagexray.core.Safety
 import com.ailegr.storagexray.ui.theme.X
+import androidx.core.graphics.drawable.toBitmap
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The big ring: used space as a glowing arc, with a scanning sweep while a refresh runs. */
+/**
+ * The big ring: used space as coloured arcs inside a dial of tick marks, with a scanning sweep while
+ * a refresh runs. It always draws a true circle, centred in whatever space it is given.
+ */
 @Composable
 fun GlowRing(fraction: Float, scanning: Boolean, modifier: Modifier = Modifier, segments: List<Pair<Float, Color>> = emptyList(), content: @Composable () -> Unit) {
     val anim by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(900), label = "ring")
     val t = rememberInfiniteTransition(label = "sweep")
-    val sweep by t.animateFloat(0f, 360f, infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "sweep")
+    val sweep by t.animateFloat(0f, 360f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart), label = "sweep")
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
-            val stroke = size.minDimension * 0.07f
-            val inset = stroke / 2 + 6f
-            val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
-            val tl = Offset(inset, inset)
-            drawCircle(Brush.radialGradient(listOf(X.Cyan.copy(alpha = 0.10f), Color.Transparent)), radius = size.minDimension / 2)
-            drawArc(X.Line, 0f, 360f, false, tl, arcSize, style = Stroke(stroke))
-            if (segments.isNotEmpty()) {
-                var start = -90f
-                for ((f, c) in segments) {
-                    val sw = 360f * f * anim / segments.sumOf { it.first.toDouble() }.toFloat().coerceAtLeast(0.0001f)
-                    drawArc(c, start, (sw - 1.5f).coerceAtLeast(0.5f), false, tl, arcSize, style = Stroke(stroke, cap = StrokeCap.Butt))
-                    start += sw
-                }
-            } else {
-                drawArc(Brush.sweepGradient(listOf(X.Cyan, X.Violet, X.Cyan)), -90f, 360f * anim, false, tl, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            val d = size.minDimension
+            val c = Offset(size.width / 2, size.height / 2)
+            val stroke = d * 0.055f
+            val tickOuter = d / 2
+            val tickInner = tickOuter - d * 0.025f
+            val ringR = tickInner - d * 0.035f - stroke / 2
+            val tl = Offset(c.x - ringR, c.y - ringR)
+            val arc = Size(ringR * 2, ringR * 2)
+            drawCircle(Brush.radialGradient(listOf(X.Cyan.copy(alpha = 0.10f), Color.Transparent), center = c, radius = d / 2), radius = d / 2, center = c)
+            // Dial ticks: every 6 degrees, a longer one every 30.
+            for (i in 0 until 60) {
+                val a = Math.toRadians(i * 6.0 - 90)
+                val inner = if (i % 5 == 0) tickInner - d * 0.012f else tickInner
+                val lit = i / 60f <= anim
+                drawLine(if (lit) X.Cyan.copy(alpha = 0.55f) else X.Line, Offset(c.x + inner * cos(a).toFloat(), c.y + inner * sin(a).toFloat()),
+                    Offset(c.x + tickOuter * cos(a).toFloat(), c.y + tickOuter * sin(a).toFloat()), strokeWidth = if (i % 5 == 0) 3f else 1.6f)
             }
-            if (scanning) drawArc(Brush.sweepGradient(listOf(Color.Transparent, X.Cyan.copy(alpha = 0.9f), Color.Transparent)),
-                sweep - 30f, 60f, false, Offset(inset - stroke, inset - stroke), Size(arcSize.width + stroke * 2, arcSize.height + stroke * 2), style = Stroke(stroke * 0.25f))
+            drawArc(X.Line, 0f, 360f, false, tl, arc, style = Stroke(stroke))
+            val total = segments.sumOf { it.first.toDouble() }.toFloat()
+            if (segments.isNotEmpty() && total > 0f) {
+                var start = -90f
+                for ((f, col) in segments) {
+                    val sw = 360f * f / total * anim
+                    if (col != Color.Transparent && sw > 0.3f) drawArc(col, start, (sw - 1.2f).coerceAtLeast(0.4f), false, tl, arc, style = Stroke(stroke, cap = StrokeCap.Butt))
+                    start += 360f * f / total * anim
+                }
+            } else if (anim > 0f) {
+                drawArc(Brush.sweepGradient(listOf(X.Cyan, X.Violet, X.Cyan), center = c), -90f, 360f * anim, false, tl, arc, style = Stroke(stroke, cap = StrokeCap.Round))
+            }
+            if (scanning) {
+                val r2 = ringR + stroke
+                drawArc(Brush.sweepGradient(listOf(Color.Transparent, X.Cyan.copy(alpha = 0.85f), Color.Transparent), center = c),
+                    sweep - 40f, 80f, false, Offset(c.x - r2, c.y - r2), Size(r2 * 2, r2 * 2), style = Stroke(stroke * 0.22f, cap = StrokeCap.Round))
+            }
         }
         content()
     }
 }
 
+/** A faint engineering grid with a soft glow at the top, drawn behind every screen. */
+@Composable
+fun GridBackdrop(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val step = 28.dp.toPx()
+        val line = X.Line.copy(alpha = 0.35f)
+        var x = 0f
+        while (x < size.width) { drawLine(line, Offset(x, 0f), Offset(x, size.height), 1f); x += step }
+        var y = 0f
+        while (y < size.height) { drawLine(line, Offset(0f, y), Offset(size.width, y), 1f); y += step }
+        drawRect(Brush.verticalGradient(listOf(Color.Transparent, X.Bg.copy(alpha = 0.6f), X.Bg), startY = 0f, endY = size.height))
+        drawCircle(Brush.radialGradient(listOf(X.Violet.copy(alpha = 0.16f), Color.Transparent), center = Offset(size.width * 0.8f, 0f), radius = size.width * 0.9f),
+            radius = size.width * 0.9f, center = Offset(size.width * 0.8f, 0f))
+        drawCircle(Brush.radialGradient(listOf(X.Cyan.copy(alpha = 0.10f), Color.Transparent), center = Offset(0f, size.height * 0.25f), radius = size.width * 0.7f),
+            radius = size.width * 0.7f, center = Offset(0f, size.height * 0.25f))
+    }
+}
+
+/** A moving highlight for placeholders while something loads. */
+@Composable
+fun shimmer(): Brush {
+    val t = rememberInfiniteTransition(label = "shimmer")
+    val x by t.animateFloat(-400f, 1400f, infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart), label = "x")
+    return Brush.linearGradient(listOf(X.Panel, X.Panel2, X.Panel), start = Offset(x, 0f), end = Offset(x + 400f, 0f))
+}
+
+/** A grey placeholder bar that shimmers. */
+@Composable
+fun SkeletonLine(width: Float = 1f, height: Dp = 12.dp, brush: Brush = shimmer()) =
+    Box(Modifier.fillMaxWidth(width).height(height).clip(RoundedCornerShape(6.dp)).background(brush))
+
+/** A placeholder panel the size of a real one, for lists still loading. */
+@Composable
+fun SkeletonPanel(lines: Int = 2) {
+    val b = shimmer()
+    Panel(Modifier.padding(bottom = 10.dp)) {
+        SkeletonLine(0.45f, 16.dp, b)
+        repeat(lines) { Spacer(Modifier.height(10.dp)); SkeletonLine(if (it == lines - 1) 0.7f else 1f, 10.dp, b) }
+    }
+}
+
+/** An app's own launcher icon, loaded off the main thread and cached. */
+object AppIcons {
+    private val cache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount }
+    fun cached(pkg: String): Bitmap? = cache.get(pkg)
+    fun load(ctx: android.content.Context, pkg: String, px: Int): Bitmap? {
+        cache.get(pkg)?.let { return it }
+        val bmp = runCatching { ctx.packageManager.getApplicationIcon(pkg).toBitmap(px, px) }.getOrNull() ?: return null
+        cache.put(pkg, bmp)
+        return bmp
+    }
+}
+
+@Composable
+fun AppIcon(pkg: String, size: Dp = 40.dp, modifier: Modifier = Modifier) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
+    var bmp by remember(pkg) { mutableStateOf(AppIcons.cached(pkg)) }
+    if (bmp == null) LaunchedEffect(pkg) { bmp = withContext(Dispatchers.IO) { AppIcons.load(ctx, pkg, px) } }
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        val b = bmp
+        if (b != null) Image(b.asImageBitmap(), null, Modifier.size(size))
+        else Box(Modifier.size(size).clip(RoundedCornerShape(size / 4)).background(X.Panel2))
+    }
+}
 
 /** A panel with a hairline border. */
 @Composable

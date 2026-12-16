@@ -49,6 +49,9 @@ class Finders(
     private val pm: PackageManager,
     private val analyzer: PhotoAnalyzer,
     private val onStep: (String) -> Unit = {},
+    /** Called with every group except the photo ones, before the slow photo pass starts. */
+    private val onPartial: (CleanReport) -> Unit = {},
+    private val onPhotos: (done: Int, total: Int) -> Unit = { _, _ -> },
 ) {
     suspend fun run(scan: ScanResult, now: Long = System.currentTimeMillis()): CleanReport {
         val vols = scan.volumes
@@ -92,32 +95,6 @@ class Finders(
         if (cross.isNotEmpty()) groups += CandidateGroup(FinderKind.CROSS_APP, cross)
         val dupExtras = (same + cross).mapTo(HashSet()) { it.file.path }
 
-        // Photos: similar sets, blurry shots, likely forwards.
-        onStep("Reading photos")
-        val facts = analyzer.analyse(offerable) { done, total -> if (total > 0) onStep("Reading photos $done of $total") }
-        coroutineContext.ensureActive()
-        val factByPath = facts.associateBy { it.print.file.path }
-        val ownPhotos = facts.filter { val c = cls[it.print.file.path]; c != null && c.chat == null && !c.screenshot && it.print.file.path !in dupExtras }
-        val similar = SimilarPhotos.group(ownPhotos.map { it.print }).flatMap { g -> g.extras.map { SafetyRules.forSimilarExtra(it, g.keep) } }
-        if (similar.isNotEmpty()) groups += CandidateGroup(FinderKind.SIMILAR, similar)
-        val similarPaths = similar.mapTo(HashSet()) { it.file.path }
-
-        val blurry = facts.filter {
-            val p = it.print.file.path
-            val c = cls[p]
-            it.print.sharpness < ImageMath.BLURRY_BELOW && c != null && c.chatKind != ChatKind.STICKERS &&
-                !c.screenshot && p !in dupExtras && p !in similarPaths && it.print.file.extension != "png"
-        }.map { SafetyRules.forBlurry(it.print.file, cls.getValue(it.print.file.path).copy(camera = it.camera)) }
-        if (blurry.isNotEmpty()) groups += CandidateGroup(FinderKind.BLURRY, blurry)
-
-        // Forwards: received chat images with no camera details whose look appears more than once.
-        val chatImages = facts.filter { val c = cls[it.print.file.path]; c?.chat != null && !c.sent && c.chatKind == ChatKind.IMAGES && !it.camera }
-        val seen = HashMap<Long, Int>()
-        for (p in chatImages) seen.merge(p.print.hash, 1, Int::plus)
-        val forwards = chatImages.filter { (seen[it.print.hash] ?: 0) > 1 && it.print.file.path !in dupExtras }
-            .map { Candidate(it.print.file, Safety.CHECK, "Received ${(seen[it.print.hash] ?: 2)} times, no camera details") }
-        if (forwards.isNotEmpty()) groups += CandidateGroup(FinderKind.FORWARDS, forwards)
-
         // Screenshots, downloads, big files.
         onStep("Sorting files")
         val shots = ArrayList<Candidate>(); val downloads = ArrayList<Candidate>(); val bigVideos = ArrayList<Candidate>()
@@ -150,6 +127,33 @@ class Finders(
         val empty = scan.emptyFolders.filter { isRemovableEmpty(Volumes.relative(it, vols)) }
             .map { Candidate(FileEntry(it, 0, File(it).lastModified()), Safety.SAFE, "Nothing inside", isFolder = true) }
         if (empty.isNotEmpty()) groups += CandidateGroup(FinderKind.EMPTY_FOLDERS, empty)
+
+        // Photos: similar sets, blurry shots, likely forwards.
+        onPartial(CleanReport(now, groups.sortedByDescending { it.preselectedBytes * 4 + it.totalBytes }, byCategory, chats, chatSent, 0))
+        onStep("Checking photos")
+        val facts = analyzer.analyse(offerable) { done, total -> onPhotos(done, total) }
+        coroutineContext.ensureActive()
+        val factByPath = facts.associateBy { it.print.file.path }
+        val ownPhotos = facts.filter { val c = cls[it.print.file.path]; c != null && c.chat == null && !c.screenshot && it.print.file.path !in dupExtras }
+        val similar = SimilarPhotos.group(ownPhotos.map { it.print }).flatMap { g -> g.extras.map { SafetyRules.forSimilarExtra(it, g.keep) } }
+        if (similar.isNotEmpty()) groups += CandidateGroup(FinderKind.SIMILAR, similar)
+        val similarPaths = similar.mapTo(HashSet()) { it.file.path }
+
+        val blurry = facts.filter {
+            val p = it.print.file.path
+            val c = cls[p]
+            it.print.sharpness < ImageMath.BLURRY_BELOW && c != null && c.chatKind != ChatKind.STICKERS &&
+                !c.screenshot && p !in dupExtras && p !in similarPaths && it.print.file.extension != "png"
+        }.map { SafetyRules.forBlurry(it.print.file, cls.getValue(it.print.file.path).copy(camera = it.camera)) }
+        if (blurry.isNotEmpty()) groups += CandidateGroup(FinderKind.BLURRY, blurry)
+
+        // Forwards: received chat images with no camera details whose look appears more than once.
+        val chatImages = facts.filter { val c = cls[it.print.file.path]; c?.chat != null && !c.sent && c.chatKind == ChatKind.IMAGES && !it.camera }
+        val seen = HashMap<Long, Int>()
+        for (p in chatImages) seen.merge(p.print.hash, 1, Int::plus)
+        val forwards = chatImages.filter { (seen[it.print.hash] ?: 0) > 1 && it.print.file.path !in dupExtras }
+            .map { Candidate(it.print.file, Safety.CHECK, "Received ${(seen[it.print.hash] ?: 2)} times, no camera details") }
+        if (forwards.isNotEmpty()) groups += CandidateGroup(FinderKind.FORWARDS, forwards)
 
         return CleanReport(now, groups.sortedByDescending { it.preselectedBytes * 4 + it.totalBytes }, byCategory, chats, chatSent, facts.size)
     }

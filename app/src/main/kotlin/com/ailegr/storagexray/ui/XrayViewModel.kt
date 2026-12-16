@@ -58,8 +58,27 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Progress of a refresh, shown as the ring's sweep and a line of text. */
-data class Progress(val step: String, val files: Int = 0, val bytes: Long = 0)
+/** The stages of a refresh, in order. */
+enum class Phase(val label: String) { APPS("Apps"), FILES("Files"), FINDERS("Copies"), PHOTOS("Photos") }
+
+/**
+ * Progress of a refresh: which stage it is in, a line of text, running counts, and for the photo
+ * stage a done-of-total with a time estimate.
+ */
+data class Progress(
+    val step: String,
+    val files: Int = 0,
+    val bytes: Long = 0,
+    val phase: Phase? = null,
+    val done: Int = 0,
+    val total: Int = 0,
+    val etaMs: Long? = null,
+) {
+    val fraction: Float? get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
+}
+
+/** Total and free space read straight from Android, shown before the first snapshot exists. */
+data class LiveSpace(val total: Long, val free: Long)
 
 data class AppRow(
     val info: AppInfo,
@@ -112,6 +131,7 @@ class XrayViewModel(app: Application) : AndroidViewModel(app) {
     private val _privateSizes = MutableStateFlow<Map<String, Long>>(emptyMap()); val privateSizes: StateFlow<Map<String, Long>> = _privateSizes.asStateFlow()
     private val _toast = MutableStateFlow<Toast?>(null); val toast: StateFlow<Toast?> = _toast.asStateFlow()
     private val _busy = MutableStateFlow(false); val busy: StateFlow<Boolean> = _busy.asStateFlow()
+    private val _live = MutableStateFlow<LiveSpace?>(null); val live: StateFlow<LiveSpace?> = _live.asStateFlow()
 
     private var refreshJob: Job? = null
     private var meta: Map<String, AppMeta> = emptyMap()
@@ -144,21 +164,37 @@ class XrayViewModel(app: Application) : AndroidViewModel(app) {
         refreshJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val p = Perms.state(ctx); _perms.value = p
-                _progress.value = Progress("Measuring apps")
+                _progress.value = Progress("Measuring apps", phase = Phase.APPS)
+                runCatching { AppStats.totals(ctx, false) }.getOrNull()?.let { if (it.totalBytes > 0) _live.value = LiveSpace(it.totalBytes, it.freeBytes) }
+                // On the very first run, record apps and free space straight away so every screen has
+                // numbers while the slower file walk runs.
+                if (db.snapshotCount() == 0) { Snapshotter(ctx).take("first", null); loadFromDb() }
                 var scan: ScanResult? = null
                 if (p.allFiles) {
                     val vols = Volumes.list(ctx)
                     scan = FileScanner { files, bytes, cur ->
-                        _progress.value = Progress("Reading ${cur.substringAfterLast('/').ifBlank { "files" }}", files, bytes)
+                        _progress.value = Progress(cur.substringAfterLast('/').ifBlank { "files" }, files, bytes, Phase.FILES)
                     }.scan(vols)
                     ScanHolder.scan = scan; _scan.value = scan
                     prefs.lastScanAt = System.currentTimeMillis(); prefs.lastWalkAt = prefs.lastScanAt
                 }
-                _progress.value = Progress("Saving snapshot", scan?.files?.size ?: 0)
+                _progress.value = Progress("Saving snapshot", scan?.files?.size ?: 0, scan?.files?.sumOf { it.size } ?: 0, Phase.FINDERS)
                 Snapshotter(ctx).take(reason, scan)
                 loadFromDb()
                 if (scan != null) {
-                    val report = Finders(ctx.packageManager, PhotoAnalyzer(db)) { step -> _progress.value = Progress(step, scan.files.size) }.run(scan)
+                    val n = scan.files.size; val b = scan.files.sumOf { it.size }
+                    var photoStart = 0L; var photoBase = 0
+                    val report = Finders(ctx.packageManager, PhotoAnalyzer(db),
+                        onStep = { step -> _progress.value = Progress(step, n, b, if (step.contains("photo", true)) Phase.PHOTOS else Phase.FINDERS) },
+                        onPartial = { partial -> ScanHolder.report = partial; _report.value = partial },
+                        onPhotos = { done, total ->
+                            val now = System.currentTimeMillis()
+                            if (photoStart == 0L) { photoStart = now; photoBase = done }
+                            val measured = done - photoBase
+                            val eta = if (measured >= 24) (now - photoStart) * (total - done) / measured else null
+                            _progress.value = Progress("Checking photos for blur and look-alikes", n, b, Phase.PHOTOS, done, total, eta)
+                        },
+                    ).run(scan)
                     ScanHolder.report = report; _report.value = report
                 }
                 Engine.maintenance(ctx)

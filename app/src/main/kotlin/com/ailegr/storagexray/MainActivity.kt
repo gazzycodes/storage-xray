@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -21,7 +22,12 @@ class MainActivity : ComponentActivity() {
     val route = MutableStateFlow("")
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // The app is always dark, so the status and navigation bars always get light icons,
+        // even when the phone itself uses a light theme.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
         route.value = intent?.getStringExtra(EXTRA_ROUTE) ?: ""
         shizukuListener = runCatching { ShizukuShell.addPermissionListener { vm.checkShizuku(); if (it) vm.loadPrivateSizes() } }.getOrNull()

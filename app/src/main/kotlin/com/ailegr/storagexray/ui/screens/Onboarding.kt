@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.ailegr.storagexray.scan.Perms
 import com.ailegr.storagexray.ui.GhostButton
 import com.ailegr.storagexray.ui.GlowRing
+import com.ailegr.storagexray.ui.GridBackdrop
 import com.ailegr.storagexray.ui.Kicker
 import com.ailegr.storagexray.ui.Panel
 import com.ailegr.storagexray.ui.PrimaryButton
@@ -61,43 +62,85 @@ fun Onboarding(vm: XrayViewModel, askRuntime: (String) -> Unit, onDone: () -> Un
     val ctx = LocalContext.current
     var page by remember { mutableIntStateOf(0) }
     val perms by vm.perms.collectAsState()
-    Column(Modifier.fillMaxSize().background(X.Bg).statusBarsPadding().navigationBarsPadding().padding(24.dp).verticalScroll(rememberScrollState())) {
-        Spacer(Modifier.height(24.dp))
-        GlowRing(fraction = (page + 1) / 3f, scanning = true, modifier = Modifier.size(170.dp).align(Alignment.CenterHorizontally)) {
-            Text("X", style = MaterialTheme.typography.displayLarge, color = X.Cyan)
-        }
-        Spacer(Modifier.height(32.dp))
-        val p = pages[page]
-        Kicker(p.kicker)
-        Spacer(Modifier.height(8.dp))
-        Text(p.title, style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(10.dp))
-        Text(p.body, style = MaterialTheme.typography.bodyLarge, color = X.Dim)
-        Spacer(Modifier.height(20.dp))
-        if (page == 2) {
-            PermRow("Usage access", "Shows every app's true size, its cache, and when you last opened it.", perms.usageAccess) {
-                openUsageAccess(ctx)
+    Box(Modifier.fillMaxSize().background(X.Bg)) {
+        GridBackdrop(Modifier.fillMaxWidth().height(520.dp))
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
+            // Top line: brand and step.
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Kicker("Storage X-ray", Modifier.weight(1f))
+                Text("${page + 1}/3", style = MaterialTheme.typography.labelSmall, color = X.Dim)
             }
-            Spacer(Modifier.height(10.dp))
-            PermRow("All files access", "Maps every folder, finds duplicates and lets the safe bin move files.", perms.allFiles) {
-                openAllFiles(ctx, askRuntime)
-            }
-            if (Build.VERSION.SDK_INT >= 33) {
+            // Middle: hero and copy, centred in the space that's left, scrolls on small screens.
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Spacer(Modifier.height(20.dp))
+                if (page < 2) {
+                    GlowRing(fraction = (page + 1) / 3f, scanning = true, modifier = Modifier.size(200.dp).align(Alignment.CenterHorizontally)) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (page == 0) "X" else "7d", style = MaterialTheme.typography.displayLarge, color = X.Cyan)
+                            Text(if (page == 0) "SNAPSHOTS" else "SAFE BIN", style = MaterialTheme.typography.labelSmall, color = X.Dim)
+                        }
+                    }
+                    Spacer(Modifier.height(36.dp))
+                }
+                val p = pages[page]
+                Kicker(p.kicker)
+                Spacer(Modifier.height(8.dp))
+                Text(p.title, style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(10.dp))
-                PermRow("Notifications", "Optional. A Sunday summary, and a warning before you run out of space.", perms.notifications) { askRuntime("notifications") }
+                Text(p.body, style = MaterialTheme.typography.bodyLarge, color = X.Dim)
+                if (page == 2) {
+                    Spacer(Modifier.height(20.dp))
+                    PermRow("Usage access", "Shows every app's true size, its cache, and when you last opened it.", perms.usageAccess) {
+                        openUsageAccess(ctx)
+                    }
+                    if (!perms.usageAccess && Build.VERSION.SDK_INT >= 33) {
+                        Spacer(Modifier.height(8.dp))
+                        RestrictedHelp(ctx)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    PermRow("All files access", "Maps every folder, finds duplicates and lets the safe bin move files.", perms.allFiles) {
+                        openAllFiles(ctx, askRuntime)
+                    }
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        Spacer(Modifier.height(10.dp))
+                        PermRow("Notifications", "Optional. A Sunday summary, and a warning before you run out of space.", perms.notifications) { askRuntime("notifications") }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+            // Bottom: dots and buttons, always in the same place.
+            Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.Center) {
+                repeat(3) { i -> Box(Modifier.padding(3.dp).size(if (i == page) 22.dp else 6.dp, 6.dp).clip(RoundedCornerShape(50)).background(if (i == page) X.Cyan else X.Line)) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+                if (page > 0) GhostButton("Back", Modifier.weight(1f)) { page-- }
+                if (page < 2) PrimaryButton("Next", Modifier.weight(2f)) { page++ }
+                else PrimaryButton(if (perms.usageAccess || perms.allFiles) "Start X-ray" else "Start without them", Modifier.weight(2f)) { onDone() }
             }
         }
-        Spacer(Modifier.weight(1f, fill = false))
-        Spacer(Modifier.height(28.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            if (page > 0) GhostButton("Back", Modifier.weight(1f)) { page-- }
-            if (page < 2) PrimaryButton("Next", Modifier.weight(2f)) { page++ }
-            else PrimaryButton(if (perms.usageAccess || perms.allFiles) "Start X-ray" else "Start without them", Modifier.weight(2f)) { onDone() }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            repeat(3) { i -> Box(Modifier.padding(3.dp).size(if (i == page) 18.dp else 6.dp, 6.dp).clip(RoundedCornerShape(50)).background(if (i == page) X.Cyan else X.Line)) }
-        }
+    }
+}
+
+/** Android 13+ blocks Usage access for apps installed outside the Play Store until the user allows restricted settings. */
+@Composable
+fun RestrictedHelp(ctx: android.content.Context) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(X.Amber.copy(alpha = 0.08f)).padding(12.dp)) {
+        Text("Seeing \"App was denied access\"?", style = MaterialTheme.typography.titleSmall, color = X.Amber)
+        Spacer(Modifier.height(4.dp))
+        Text("Android does this for apps installed from a file. Open App info, tap the three dots at the top right, pick Allow restricted settings, then come back and tap Allow again.",
+            style = MaterialTheme.typography.bodySmall, color = X.Dim)
+        Text("Open App info", color = X.Cyan, style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable { openAppInfo(ctx) }.padding(vertical = 6.dp))
+    }
+}
+
+fun openAppInfo(ctx: android.content.Context) {
+    runCatching {
+        ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${ctx.packageName}"))
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
 

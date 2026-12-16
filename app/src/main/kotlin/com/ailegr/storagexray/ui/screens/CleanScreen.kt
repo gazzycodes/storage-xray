@@ -28,7 +28,8 @@ import com.ailegr.storagexray.ui.Dot
 import com.ailegr.storagexray.ui.EmptyNote
 import com.ailegr.storagexray.ui.GhostButton
 import com.ailegr.storagexray.ui.Kicker
-import com.ailegr.storagexray.ui.MeterBar
+import com.ailegr.storagexray.ui.ScanCard
+import com.ailegr.storagexray.ui.SkeletonPanel
 import com.ailegr.storagexray.ui.Nav
 import com.ailegr.storagexray.ui.Panel
 import com.ailegr.storagexray.ui.PrimaryButton
@@ -63,12 +64,17 @@ fun CleanScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
                 }
                 return@item
             }
+            val p = progress
+            if (p != null) {
+                Spacer(Modifier.height(10.dp))
+                ScanCard(p, onStop = { vm.cancelRefresh() })
+                Spacer(Modifier.height(14.dp))
+            }
             when {
-                progress != null -> {
-                    Text("Looking through your files…", style = MaterialTheme.typography.headlineMedium)
-                    Text(progress!!.step + if (progress!!.files > 0) " · ${progress!!.files} files" else "", style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(10.dp))
-                    MeterBar(0f, modifier = Modifier.fillMaxWidth())
+                r == null && p != null -> {
+                    Text("Looking for copies, leftovers and blurry shots", style = MaterialTheme.typography.titleMedium)
+                    Text("Results show here as soon as each check finishes.", style = MaterialTheme.typography.bodySmall)
+                    repeat(4) { Spacer(Modifier.height(10.dp)); SkeletonPanel() }
                 }
                 r == null -> {
                     Text("Find what's safe to remove", style = MaterialTheme.typography.headlineMedium)
@@ -76,7 +82,10 @@ fun CleanScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
                     PrimaryButton("Scan now") { vm.refresh("clean") }
                 }
                 else -> {
-                    Text(Units.bytes(safe), style = MaterialTheme.typography.displayLarge, color = X.Green)
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(Units.bytes(safe), style = MaterialTheme.typography.displayLarge, color = X.Green)
+                        if (p != null) Text("  so far", style = MaterialTheme.typography.bodyMedium, color = X.Dim, modifier = Modifier.padding(bottom = 10.dp))
+                    }
                     Text("safe to remove now, out of ${Units.bytes(all)} I found worth a look", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(4.dp))
                     Text("Everything you remove waits ${vm.prefs.binKeepDays} days in the safe bin first.", style = MaterialTheme.typography.bodySmall)
@@ -84,7 +93,7 @@ fun CleanScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
             }
         }
         if (perms.allFiles && r != null) {
-            if (r.groups.isEmpty()) item { Spacer(Modifier.height(16.dp)); EmptyNote("All clear", "No copies, leftovers or old downloads right now.") }
+            if (r.groups.isEmpty() && progress == null) item { Spacer(Modifier.height(16.dp)); EmptyNote("All clear", "No copies, leftovers or old downloads right now.") }
             items(r.groups.filter { it.kind != FinderKind.CHAT_MEDIA }, key = { it.kind.name }) { g ->
                 Spacer(Modifier.height(10.dp))
                 Panel(onClick = { nav.go(Screen.Group(g.kind)) }) {

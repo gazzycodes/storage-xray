@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -127,12 +131,14 @@ fun XrayRoot(vm: XrayViewModel, route: MutableStateFlow<String>, askRuntime: (St
     val tabs = listOf(Screen.Home to ("X-ray" to Icons.Filled.DonutLarge), Screen.Apps to ("Apps" to Icons.Filled.Apps),
         Screen.Clean to ("Clean" to Icons.Filled.AutoAwesome), Screen.Power to ("Power" to Icons.Filled.Bolt))
     val isTab = nav.stack.size == 1
+    Box(Modifier.fillMaxSize().background(X.Bg)) {
+    GridBackdrop(Modifier.fillMaxWidth().height(460.dp))
     Scaffold(
-        containerColor = X.Bg,
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0),
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
-            if (isTab) NavigationBar(containerColor = X.Panel, modifier = Modifier.background(X.Panel)) {
+            if (isTab) NavigationBar(containerColor = X.Panel.copy(alpha = 0.96f), tonalElevation = 0.dp) {
                 for ((s, l) in tabs) NavigationBarItem(
                     selected = nav.top == s, onClick = { nav.tab(s) },
                     icon = { Icon(l.second, l.first) }, label = { Text(l.first) },
@@ -142,7 +148,7 @@ fun XrayRoot(vm: XrayViewModel, route: MutableStateFlow<String>, askRuntime: (St
             }
         },
     ) { pad ->
-        Box(Modifier.fillMaxSize().background(X.Bg).padding(pad).statusBarsPadding().let { if (!isTab) it.navigationBarsPadding() else it }) {
+        Box(Modifier.fillMaxSize().padding(pad).statusBarsPadding().let { if (!isTab) it.navigationBarsPadding() else it }) {
             AnimatedContent(nav.top, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { s ->
                 Column(Modifier.fillMaxSize()) {
                     when (s) {
@@ -163,6 +169,7 @@ fun XrayRoot(vm: XrayViewModel, route: MutableStateFlow<String>, askRuntime: (St
                 }
             }
         }
+    }
     }
 }
 

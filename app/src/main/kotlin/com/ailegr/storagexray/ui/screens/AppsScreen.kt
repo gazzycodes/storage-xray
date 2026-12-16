@@ -1,5 +1,10 @@
 package com.ailegr.storagexray.ui.screens
 
+import com.ailegr.storagexray.ui.Dot
+import com.ailegr.storagexray.ui.AppIcon
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -78,7 +83,9 @@ fun AppsScreen(vm: XrayViewModel, nav: Nav) {
                 items(AppSort.entries) { s -> Chip(s.label, sort == s) { sort = s } }
                 item { Chip("System apps", system) { system = !system; vm.prefs.showSystemApps = system } }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
+            BarLegend()
+            Spacer(Modifier.height(6.dp))
             if (!perms.usageAccess) EmptyNote("Sizes need usage access", "Allow it from the X-ray tab to see each app's size, data and cache.")
         }
         items(shown, key = { it.info.pkg }) { row -> AppListRow(row, max) { nav.go(Screen.App(row.info.pkg)) } }
@@ -89,28 +96,41 @@ fun AppsScreen(vm: XrayViewModel, nav: Nav) {
 @Composable
 private fun AppListRow(r: AppRow, max: Long, onClick: () -> Unit) {
     val s = r.size
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(r.info.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val tags = buildList {
-                    if (r.refill?.verdict == RefillVerdict.REFILLER || r.refill?.verdict == RefillVerdict.LIKELY_REFILLER) add("refills its cache")
-                    if (!r.info.enabled) add("frozen")
-                    if (r.budget?.over == true) add("over budget")
-                    r.lastUsed?.let { val d = (System.currentTimeMillis() - it) / Units.DAY_MS; if (d >= 30) add("unused $d days") }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 9.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        AppIcon(r.info.pkg, 42.dp, Modifier.alpha(if (r.info.enabled) 1f else 0.4f))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(r.info.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val tags = buildList {
+                        if (r.refill?.verdict == RefillVerdict.REFILLER || r.refill?.verdict == RefillVerdict.LIKELY_REFILLER) add("refills its cache")
+                        if (!r.info.enabled) add("frozen")
+                        if (r.budget?.over == true) add("over budget")
+                        r.lastUsed?.let { val d = (System.currentTimeMillis() - it) / Units.DAY_MS; if (d >= 30) add("unused $d days") }
+                    }
+                    if (tags.isNotEmpty()) Text(tags.joinToString(" · "), color = X.Amber, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (tags.isNotEmpty()) Text(tags.joinToString(" · "), color = X.Amber, fontSize = 12.sp)
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(s?.let { Units.bytes(it.total) } ?: "--", fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
+                    if (r.weekDelta != 0L) Text(Units.delta(r.weekDelta), color = if (r.weekDelta > 0) X.Amber else X.Green, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                }
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(s?.let { Units.bytes(it.total) } ?: "--", fontWeight = FontWeight.SemiBold)
-                if (r.weekDelta != 0L) Text(Units.delta(r.weekDelta), color = if (r.weekDelta > 0) X.Amber else X.Green, fontSize = 12.sp)
+            if (s != null) {
+                Spacer(Modifier.height(6.dp))
+                Row { StackBar(listOf(s.appBytes to X.Violet, (s.dataBytes - s.cacheBytes).coerceAtLeast(0) to X.Cyan, s.cacheBytes to X.Amber),
+                    Modifier.fillMaxWidth((s.total.toFloat() / max).coerceIn(0.02f, 1f)), height = 4.dp) }
             }
-        }
-        if (s != null) {
-            Spacer(Modifier.height(6.dp))
-            Row { StackBar(listOf(s.appBytes to X.Violet, (s.dataBytes - s.cacheBytes).coerceAtLeast(0) to X.Cyan, s.cacheBytes to X.Amber),
-                Modifier.fillMaxWidth((s.total.toFloat() / max).coerceIn(0.02f, 1f)), height = 5.dp) }
         }
     }
 }
 
+@Composable
+private fun BarLegend() {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        for ((l, c) in listOf("App" to X.Violet, "Data" to X.Cyan, "Cache" to X.Amber)) Row(verticalAlignment = Alignment.CenterVertically) {
+            Dot(c, 7.dp); Spacer(Modifier.width(5.dp)); Text(l, fontSize = 11.sp, color = X.Dim, fontFamily = FontFamily.Monospace)
+        }
+    }
+}

@@ -1,5 +1,8 @@
 package com.ailegr.storagexray.ui.screens
 
+import com.ailegr.storagexray.ui.AppIcon
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -76,10 +79,17 @@ fun AppDetailScreen(vm: XrayViewModel, nav: Nav, pkg: String) {
     TopBar(label, onBack = { nav.back() })
     LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
         item {
-            Text(pkg + (row?.info?.versionName?.takeIf { it.isNotBlank() }?.let { " · v$it" } ?: ""), style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(10.dp))
-            Text(s?.let { Units.bytes(it.total) } ?: "Size unknown", style = MaterialTheme.typography.displayLarge)
-            if (row != null && row.weekDelta != 0L) Text("${Units.delta(row.weekDelta)} this week", color = if (row.weekDelta > 0) X.Amber else X.Green)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AppIcon(pkg, 56.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(s?.let { Units.bytes(it.total) } ?: "Size unknown", style = MaterialTheme.typography.headlineMedium)
+                    if (row != null && row.weekDelta != 0L) Text("${Units.delta(row.weekDelta)} this week", color = if (row.weekDelta > 0) X.Amber else X.Green, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(pkg + (row?.info?.versionName?.takeIf { it.isNotBlank() }?.let { " · v$it" } ?: ""), style = MaterialTheme.typography.bodySmall,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Spacer(Modifier.height(14.dp))
             if (s != null) {
                 StackBar(listOf(s.appBytes to X.Violet, (s.dataBytes - s.cacheBytes).coerceAtLeast(0) to X.Cyan, s.cacheBytes to X.Amber), height = 12.dp)

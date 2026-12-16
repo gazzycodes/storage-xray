@@ -55,6 +55,7 @@ import com.ailegr.storagexray.ui.GlowRing
 import com.ailegr.storagexray.ui.Kicker
 import com.ailegr.storagexray.ui.Nav
 import com.ailegr.storagexray.ui.Panel
+import com.ailegr.storagexray.ui.ScanCard
 import com.ailegr.storagexray.ui.Screen
 import com.ailegr.storagexray.ui.SectionHeader
 import com.ailegr.storagexray.ui.WeekBars
@@ -73,9 +74,12 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
     val report by vm.report.collectAsState()
     var lesson by remember { mutableStateOf<String?>(null) }
 
+    val live by vm.live.collectAsState()
     val latest = o.latest
-    val total = latest?.totalBytes ?: 0
-    val used = latest?.usedBytes ?: 0
+    // Before the first snapshot lands, show the live numbers the system gives us at once.
+    val total = latest?.totalBytes ?: live?.total ?: 0
+    val used = latest?.usedBytes ?: live?.let { it.total - it.free } ?: 0
+    val free = latest?.freeBytes ?: live?.free ?: 0
     // Ring parts: apps, then file categories from the last scan, then what's left (system and other).
     val segs = buildList<Pair<Long, Color>> {
         if (o.appsBytes > 0) add(o.appsBytes to X.Violet)
@@ -85,12 +89,12 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
         if (total > used) add((total - used) to Color.Transparent)
     }
 
-    LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+    LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         item {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Kicker("Storage X-ray")
-                    Text(if (latest == null) "No snapshot yet" else "Snapshot ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(latest.time))} · ${o.snapshots} so far",
+                    Text(if (latest == null) (if (progress != null) "Taking your first snapshot" else "No snapshot yet") else "Snapshot ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(latest.time))} · ${o.snapshots} so far",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 IconButton(onClick = { nav.go(Screen.Settings) }) { Icon(Icons.Filled.Settings, "Settings", tint = X.Dim) }
@@ -100,24 +104,21 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
             GlowRing(
                 fraction = if (total > 0) used.toFloat() / total else 0f, scanning = progress != null,
                 segments = segs.map { it.first.toFloat() to it.second },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 36.dp, vertical = 12.dp).height(300.dp),
+                modifier = Modifier.padding(vertical = 14.dp).size(268.dp),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("USED", style = MaterialTheme.typography.labelSmall, color = X.Dim)
                     Text(if (total > 0) "${(used * 100 / total)}%" else "--", style = MaterialTheme.typography.displayLarge)
-                    Text("${Units.bytes(used)} of ${Units.bytes(total)}", style = MaterialTheme.typography.bodyMedium)
-                    Text("${Units.bytes(latest?.freeBytes ?: 0)} free", color = X.Cyan, style = MaterialTheme.typography.titleMedium)
+                    Text(if (total > 0) "${Units.bytes(used)} of ${Units.bytes(total)}" else "Reading storage", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text("${Units.bytes(free)} free", color = X.Cyan, style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
         item {
             val p = progress
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                if (p != null) {
-                    Text("${p.step}${if (p.files > 0) " · ${"%,d".format(p.files)} files" else ""}", style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Text("  Stop", color = X.Red, modifier = Modifier.clickable { vm.cancelRefresh() }.padding(6.dp))
-                } else GhostButton("Scan now") { vm.refresh() }
-            }
+            if (p != null) ScanCard(p, onStop = { vm.cancelRefresh() })
+            else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { GhostButton("Scan now") { vm.refresh() } }
         }
         if (!perms.usageAccess || !perms.allFiles) item {
             Spacer(Modifier.height(14.dp))
@@ -126,6 +127,7 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 if (!perms.usageAccess) Text("Allow usage access to see every app's true size and history.", style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.clickable { openUsageAccess(ctx) }.padding(vertical = 4.dp))
+                if (!perms.usageAccess && android.os.Build.VERSION.SDK_INT >= 33) RestrictedHelp(ctx)
                 if (!perms.allFiles) Text("Allow all files access to map folders and find duplicates.", style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.clickable { openAllFiles(ctx, askRuntime) }.padding(vertical = 4.dp))
             }
@@ -159,7 +161,7 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
             Panel {
                 if (o.weekApps.isEmpty() && o.weekFolders.isEmpty()) Text("This fills in after a few snapshots. Come back tomorrow.", style = MaterialTheme.typography.bodyMedium)
                 o.weekApps.filter { !it.isNew }.take(6).forEach { c ->
-                    ChangeRow(vm.label(c.key), "${c.mainPart} ${Units.delta(c.delta)}", c.delta) { nav.go(Screen.App(c.key)) }
+                    ChangeRow(vm.label(c.key), "${c.mainPart} ${Units.delta(c.delta)}", c.delta, pkg = c.key) { nav.go(Screen.App(c.key)) }
                 }
                 o.weekFolders.take(4).forEach { c -> ChangeRow(c.key.substringAfterLast('/'), "folder", c.delta) { nav.go(Screen.Explorer(c.key)) } }
             }
@@ -226,9 +228,10 @@ private fun LegendRow(label: String, bytes: Long, color: Color, total: Long, onC
 }
 
 @Composable
-fun ChangeRow(name: String, detail: String, delta: Long, onClick: () -> Unit) {
+fun ChangeRow(name: String, detail: String, delta: Long, pkg: String? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Dot(X.keyed(name)); Spacer(Modifier.width(10.dp))
+        if (pkg != null) { com.ailegr.storagexray.ui.AppIcon(pkg, 30.dp); Spacer(Modifier.width(12.dp)) }
+        else { Icon(Icons.Filled.FolderOpen, null, tint = X.keyed(name), modifier = Modifier.size(22.dp)); Spacer(Modifier.width(12.dp)) }
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(detail, style = MaterialTheme.typography.bodySmall)

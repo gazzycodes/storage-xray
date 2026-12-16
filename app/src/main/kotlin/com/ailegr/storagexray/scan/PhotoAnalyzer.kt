@@ -7,7 +7,13 @@ import com.ailegr.storagexray.core.FileEntry
 import com.ailegr.storagexray.core.ImageMath
 import com.ailegr.storagexray.core.PhotoPrint
 import com.ailegr.storagexray.data.Db
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 
 /** One analysed photo: its look-alike hash, how sharp it is and whether a camera made it. */
@@ -22,20 +28,33 @@ class PhotoAnalyzer(private val db: Db) {
 
     fun isPhoto(f: FileEntry) = f.extension in photoExt && f.size in 8_000L..60_000_000L
 
+    /**
+     * Measures new photos on several cores at once (each photo is independent), and reports progress
+     * after every small batch so the screen never looks stuck.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun analyse(files: List<FileEntry>, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): List<PhotoFacts> {
         val cache = db.prints()
-        val out = ArrayList<PhotoFacts>(files.size)
-        val fresh = ArrayList<Pair<String, Db.PrintRow>>()
         val photos = files.filter(::isPhoto)
-        photos.forEachIndexed { i, f ->
-            coroutineContext.ensureActive()
+        val out = ArrayList<PhotoFacts>(photos.size)
+        val todo = ArrayList<FileEntry>()
+        for (f in photos) {
             val c = cache[f.path]
-            val row = if (c != null && c.size == f.size && c.modified == f.modified) c else measure(f)?.also { fresh += f.path to it }
-            if (row != null) out += PhotoFacts(PhotoPrint(f, row.hash, row.sharp), row.camera)
-            if (fresh.size >= 200) { db.savePrints(fresh); fresh.clear() }
-            if (i % 50 == 0) onProgress(i, photos.size)
+            if (c != null && c.size == f.size && c.modified == f.modified) out += PhotoFacts(PhotoPrint(f, c.hash, c.sharp), c.camera)
+            else todo += f
         }
-        if (fresh.isNotEmpty()) db.savePrints(fresh)
+        val done = AtomicInteger(out.size)
+        onProgress(done.get(), photos.size)
+        val workers = Dispatchers.Default.limitedParallelism(Runtime.getRuntime().availableProcessors().coerceIn(2, 6))
+        for (batch in todo.chunked(48)) {
+            coroutineContext.ensureActive()
+            val rows = coroutineScope {
+                batch.map { f -> async(workers) { measure(f)?.let { f to it }.also { done.incrementAndGet() } } }.awaitAll()
+            }.filterNotNull()
+            for ((f, r) in rows) out += PhotoFacts(PhotoPrint(f, r.hash, r.sharp), r.camera)
+            if (rows.isNotEmpty()) db.savePrints(rows.map { it.first.path to it.second })
+            onProgress(done.get(), photos.size)
+        }
         onProgress(photos.size, photos.size)
         // Forget photos that are gone so the cache doesn't grow forever.
         val alive = files.mapTo(HashSet()) { it.path }
@@ -50,7 +69,7 @@ class PhotoAnalyzer(private val db: Db) {
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null else {
             var sample = 1
             while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 256) sample *= 2
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565 }
             val bmp = BitmapFactory.decodeFile(f.path, opts)
             if (bmp == null) null else try {
                 val small = Bitmap.createScaledBitmap(bmp, 256, (256f * bmp.height / bmp.width).toInt().coerceIn(32, 1024), true)
