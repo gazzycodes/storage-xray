@@ -124,7 +124,7 @@ object Engine {
         val base = Growth.baseline(history, now - 7 * Units.DAY_MS) ?: return null
         if (base.time == latest.time) return null
         val used = latest.usedBytes - base.usedBytes
-        val top = Growth.appChanges(base, latest).filter { !it.isNew && it.delta > 20 * Units.MB }.take(3)
+        val top = Growth.recentAppChanges(history, latest.time - base.time).filter { !it.isNew && it.delta > 20 * Units.MB }.take(3)
         val title = if (used >= 0) "This week your phone gained ${Units.bytes(used)}" else "This week you freed ${Units.bytes(-used)}"
         val text = if (top.isEmpty()) "Nothing grew much. ${Units.bytes(latest.freeBytes)} is free."
         else "Grew most: " + top.joinToString(", ") { "${labels[it.key] ?: it.key} ${Units.delta(it.delta)}" } + ". ${Units.bytes(latest.freeBytes)} free."

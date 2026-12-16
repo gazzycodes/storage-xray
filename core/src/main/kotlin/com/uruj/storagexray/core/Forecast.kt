@@ -22,7 +22,8 @@ object Forecast {
     const val MAX_DAYS = 730
 
     fun forecast(history: List<Snapshot>): ForecastResult {
-        val s = history.sortedBy { it.time }
+        // A snapshot where Android couldn't report the drive's size has no usable reading.
+        val s = history.filter { it.totalBytes > 0 }.sortedBy { it.time }
         if (s.isEmpty()) return ForecastResult.NotEnoughData(0.0)
         val latest = s.last()
         val window = s.filter { it.time >= latest.time - WINDOW_MS }
