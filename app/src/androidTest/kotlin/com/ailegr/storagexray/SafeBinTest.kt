@@ -37,12 +37,14 @@ class SafeBinTest {
         assertTrue(item.binPath.contains(".StorageXrayBin"))
         assertEquals(f.absolutePath, bin.restore(item))
         assertTrue(f.exists())
-        assertEquals(50_000L, f.length())
+        assertEquals("restored file size", 50_000L, f.length())
         assertTrue(bin.items().none { it.id == item.id })
 
         val res2 = bin.move(listOf(cand(f)), "Test")
         val item2 = bin.items().first { it.id == res2.ids.single() }
-        assertEquals(50_000L, bin.purge(listOf(item2)))
+        assertEquals("second move size", 50_000L, item2.size)
+        assertTrue("bin copy exists before purge", File(item2.binPath).exists())
+        assertEquals("bytes freed by purge", 50_000L, bin.purge(listOf(item2)))
         assertFalse(File(item2.binPath).exists())
         assertFalse(f.exists())
     }
