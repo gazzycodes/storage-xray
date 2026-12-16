@@ -13,6 +13,10 @@ import io.github.gazzycodes.storagexray.shizuku.ShizukuShell
 import io.github.gazzycodes.storagexray.ui.XrayRoot
 import io.github.gazzycodes.storagexray.ui.XrayViewModel
 import io.github.gazzycodes.storagexray.ui.theme.XrayTheme
+import io.github.gazzycodes.storagexray.ui.theme.ThemeMode
+import io.github.gazzycodes.storagexray.ui.theme.X
+import io.github.gazzycodes.storagexray.data.Prefs
+import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.flow.MutableStateFlow
 import rikka.shizuku.Shizuku
 
@@ -22,16 +26,23 @@ class MainActivity : ComponentActivity() {
     val route = MutableStateFlow("")
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // The app is always dark, so the status and navigation bars always get light icons,
-        // even when the phone itself uses a light theme.
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-        )
+        X.use(runCatching { ThemeMode.valueOf(Prefs(this).theme) }.getOrDefault(ThemeMode.DARK))
+        applyBars(X.mode)
         super.onCreate(savedInstanceState)
         route.value = intent?.getStringExtra(EXTRA_ROUTE) ?: ""
         shizukuListener = runCatching { ShizukuShell.addPermissionListener { vm.checkShizuku(); if (it) vm.loadPrivateSizes() } }.getOrNull()
-        setContent { XrayTheme { XrayRoot(vm, route, ::askRuntime) } }
+        setContent {
+            // Status and navigation bar icons follow the app's theme, not the phone's.
+            val mode = X.mode
+            LaunchedEffect(mode) { applyBars(mode) }
+            XrayTheme { XrayRoot(vm, route, ::askRuntime) }
+        }
+    }
+
+    private fun applyBars(mode: ThemeMode) {
+        val t = android.graphics.Color.TRANSPARENT
+        val style = if (mode == ThemeMode.LIGHT) SystemBarStyle.light(t, t) else SystemBarStyle.dark(t)
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }
 
     override fun onNewIntent(intent: Intent) {

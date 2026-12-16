@@ -391,6 +391,11 @@ class XrayViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- settings ----
 
+    fun setTheme(m: io.github.gazzycodes.storagexray.ui.theme.ThemeMode) {
+        prefs.theme = m.name
+        io.github.gazzycodes.storagexray.ui.theme.X.use(m)
+    }
+
     fun finishOnboarding() {
         prefs.onboarded = true
         io.github.gazzycodes.storagexray.work.SnapshotWorker.schedule(ctx)

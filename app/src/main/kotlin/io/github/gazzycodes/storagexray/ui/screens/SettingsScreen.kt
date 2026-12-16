@@ -1,5 +1,14 @@
 package io.github.gazzycodes.storagexray.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import io.github.gazzycodes.storagexray.ui.theme.ThemeMode
+import io.github.gazzycodes.storagexray.ui.theme.paletteFor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,6 +65,11 @@ fun SettingsScreen(vm: XrayViewModel, nav: Nav) {
     Column(Modifier.fillMaxWidth()) {
         TopBar("Settings", onBack = { nav.back() })
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+            SectionHeader("Look")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ThemeMode.entries.forEach { m -> ThemeTile(m, X.mode == m, Modifier.weight(1f)) { vm.setTheme(m) } }
+            }
+            Text(ThemeMode.entries.first { it == X.mode }.blurb, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
             SectionHeader("Access")
             Panel {
                 Access("Usage access", "True app sizes and when you last opened each app", perms.usageAccess) { openUsageAccess(ctx) }
@@ -112,6 +126,27 @@ fun SettingsScreen(vm: XrayViewModel, nav: Nav) {
         text = { Text("Charts, growth and the refill detector start over. Your files, rules and the safe bin stay.", style = MaterialTheme.typography.bodyMedium) },
         confirmButton = { TextButton(onClick = { vm.clearHistory(); wipe = false }) { Text("Clear", color = X.Red) } },
         dismissButton = { TextButton(onClick = { wipe = false }) { Text("Cancel") } })
+}
+
+/** A small preview of a theme: its background, a panel, an accent bar and a line of text. */
+@Composable
+private fun ThemeTile(m: ThemeMode, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val p = paletteFor(m)
+    val shape = RoundedCornerShape(16.dp)
+    Column(modifier.clip(shape).background(X.Panel)
+        .border(if (selected) 2.dp else 1.dp, if (selected) X.Cyan else X.Line, shape)
+        .clickable(onClick = onClick).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(10.dp)).background(p.bg).padding(7.dp)) {
+            Box(Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(6.dp)).background(p.panel).border(1.dp, p.line, RoundedCornerShape(6.dp)))
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.fillMaxWidth(0.75f).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(listOf(p.cyan, p.violet))))
+            Spacer(Modifier.height(5.dp))
+            Box(Modifier.fillMaxWidth(0.5f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(p.dim.copy(alpha = 0.6f)))
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(m.label, style = MaterialTheme.typography.titleMedium, color = if (selected) X.Cyan else X.Text,
+            fontFamily = if (m == ThemeMode.GEEK) androidx.compose.ui.text.font.FontFamily.Monospace else null)
+    }
 }
 
 @Composable

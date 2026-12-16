@@ -8,6 +8,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import io.github.gazzycodes.storagexray.data.Prefs
 import java.util.regex.Pattern
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Before
 import org.junit.Test
@@ -39,6 +40,31 @@ class UiSmokeTest {
         device.findObject(By.text("Power"))?.click(); need("shizuku mode")
         device.findObject(By.text("X-ray"))?.click(); need("storage x-ray")
         device.pressBack()
+    }
+
+    @Test fun themesSwitchAndStick() {
+        need("storage x-ray")
+        device.wait(Until.gone(By.text(Pattern.compile("(?i).*(scanning|looking through).*"))), 180_000)
+        assertNotNull(device.wait(Until.findObject(By.desc("Settings")), 10_000)).click()
+        need("green phosphor|deep navy|clean and bright")
+        for (name in listOf("Light", "Geek", "Dark", "Light")) {
+            device.findObject(By.text(name))!!.click()
+            device.waitForIdle()
+            need("access")
+        }
+        assertEquals("LIGHT", Prefs(E2E.ctx).theme)
+        Prefs(E2E.ctx).theme = "DARK"
+    }
+
+    @Test fun runNowShowsAResult() {
+        val i = E2E.ctx.packageManager.getLaunchIntentForPackage(E2E.ctx.packageName)!!
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(MainActivity.EXTRA_ROUTE, "rules")
+        E2E.ctx.startActivity(i)
+        need("auto-clean rules")
+        assertNotNull(device.wait(Until.findObject(By.text("Run now")), 15_000)).click()
+        // The card answers straight away, then shows what the run found.
+        need("waiting for the scan|running this rule|nothing matched|moved|found|access", 5_000)
+        need("nothing matched|moved|found|needs all files|couldn't read", 240_000)
     }
 
     @Test fun firstRunShowsOnboarding() {

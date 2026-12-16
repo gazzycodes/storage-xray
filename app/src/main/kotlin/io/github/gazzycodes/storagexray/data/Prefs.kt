@@ -7,6 +7,11 @@ import android.content.SharedPreferences
 class Prefs(ctx: Context) {
     private val p: SharedPreferences = ctx.getSharedPreferences("xray", Context.MODE_PRIVATE)
 
+    /** DARK, LIGHT or GEEK. */
+    var theme: String
+        get() = p.getString("theme", "DARK") ?: "DARK"
+        set(v) = p.edit().putString("theme", v).apply()
+
     var onboarded: Boolean
         get() = p.getBoolean("onboarded", false)
         set(v) = p.edit().putBoolean("onboarded", v).apply()
