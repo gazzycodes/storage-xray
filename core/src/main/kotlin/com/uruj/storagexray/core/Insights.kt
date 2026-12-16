@@ -175,7 +175,7 @@ object InsightEngine {
         latest.apps.values.maxByOrNull { it.total }?.takeIf { it.total >= 1024 * Units.MB && it.pkg !in named }?.let { a ->
                 val share = if (latest.usedBytes > 0) (a.total * 100 / latest.usedBytes).toInt() else 0
                 out += Insight(InsightKind.BIG_APP, "${label(a.pkg)} is your biggest app",
-                    "It takes ${Units.bytes(a.total)}${if (share >= 1) ", about $share% of what you use" else ""}. Mostly its ${if (a.dataBytes >= a.appBytes) "data" else "app"}.", 25,
+                    "It takes ${Units.bytes(a.total)}${if (share >= 1) ", about $share% of what you use" else ""}. Mostly its ${if (a.dataBytes >= a.appBytes) (KnownApps.tip(a.pkg)?.cacheInData?.let { "data, including its $it" } ?: "data") else "app"}.", 25,
                     pkg = a.pkg, bytes = a.total, lessonId = Lessons.DATA.id)
             }
 
