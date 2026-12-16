@@ -48,7 +48,7 @@ fun TimelineScreen(vm: XrayViewModel, nav: Nav) {
             val now = System.currentTimeMillis()
             val history = vm.db.history(now - 90 * Units.DAY_MS, withFolders = false)
             val jumps = Growth.jumps(history, 500 * Units.MB).map { (t, c) ->
-                Row2(t, "${vm.label(c.key)} grew ${Units.bytes(c.delta)}", "Mostly ${c.mainPart}", X.Amber, c.key)
+                Row2(t, "${vm.label(c.key)} grew ${Units.bytes(c.delta)}", c.parts(), X.Amber, c.key)
             }
             val events = vm.db.events(now - 90 * Units.DAY_MS).map { e ->
                 val color = when (e.kind) {

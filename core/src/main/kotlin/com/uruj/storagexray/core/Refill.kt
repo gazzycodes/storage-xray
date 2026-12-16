@@ -22,7 +22,25 @@ enum class RefillVerdict {
     REFILLER,
 }
 
-data class RefillReport(val verdict: RefillVerdict, val events: List<RefillEvent>, val typicalDays: Double?)
+/** Which of Android's two numbers for an app dropped and came back. */
+enum class RefillBucket {
+    /** Android's cache bucket: files the app marked as cache. */
+    CACHE,
+    /** The app's data minus its cache. Some apps (Spotify) keep their cache here, so Android can't tell it apart. */
+    DATA,
+}
+
+data class RefillReport(
+    val verdict: RefillVerdict,
+    val events: List<RefillEvent>,
+    val typicalDays: Double?,
+    val bucket: RefillBucket = RefillBucket.CACHE,
+) {
+    val refills: Int get() = events.count { it.refilledAt != null }
+    val isRefiller: Boolean get() = verdict == RefillVerdict.REFILLER || verdict == RefillVerdict.LIKELY_REFILLER
+    /** The last time this bucket dropped, if ever. */
+    val lastDrop: RefillEvent? get() = events.maxByOrNull { it.clearedAt }
+}
 
 object Refill {
     /** A drop to 40% or less of the previous size counts as a clear. */
@@ -34,20 +52,41 @@ object Refill {
     /** Caches smaller than this before the clear are ignored. */
     const val MIN_CACHE = 50 * Units.MB
 
-    fun analyse(cacheSeries: List<Point>, now: Long): RefillReport {
-        val s = cacheSeries.sortedBy { it.time }
+    /**
+     * Data is noisier than cache: it also holds downloads and chats. A drop there only counts when it is at
+     * least this big and takes at least [DATA_DROP_SHARE] of what was there.
+     */
+    const val MIN_DATA_DROP = 100 * Units.MB
+    const val DATA_DROP_SHARE = 0.25
+
+    private fun isDrop(prev: Long, cur: Long, bucket: RefillBucket) = when (bucket) {
+        RefillBucket.CACHE -> prev >= MIN_CACHE && cur <= prev * CLEAR_RATIO
+        RefillBucket.DATA -> prev - cur >= MIN_DATA_DROP && prev - cur >= prev * DATA_DROP_SHARE
+    }
+
+    /** Back to at least 70% of what was removed. For a cache cleared to near zero this is 70% of the old size. */
+    private fun refillTarget(prev: Long, cur: Long) = cur + ((prev - cur) * REFILL_RATIO).toLong()
+
+    /**
+     * Finds drops and regrowth in one bucket of one app. [reinstalledAt] lists install times: a drop that
+     * spans a reinstall is the app starting over, not a clear, so it is skipped.
+     */
+    fun analyse(series: List<Point>, now: Long, bucket: RefillBucket = RefillBucket.CACHE, reinstalledAt: Long? = null): RefillReport {
+        val s = series.sortedBy { it.time }
         val events = mutableListOf<RefillEvent>()
         var i = 1
         while (i < s.size) {
             val prev = s[i - 1]
             val cur = s[i]
-            if (prev.value >= MIN_CACHE && cur.value <= prev.value * CLEAR_RATIO) {
+            val spansReinstall = reinstalledAt != null && reinstalledAt > prev.time && reinstalledAt <= cur.time
+            if (!spansReinstall && isDrop(prev.value, cur.value, bucket)) {
                 var refilled: Long? = null
+                val target = refillTarget(prev.value, cur.value)
                 var j = i + 1
                 while (j < s.size && s[j].time - cur.time <= WINDOW_MS) {
-                    // A second clear before refilling ends the search.
-                    if (s[j].value < s[j - 1].value * CLEAR_RATIO && s[j - 1].value >= MIN_CACHE) break
-                    if (s[j].value >= prev.value * REFILL_RATIO) { refilled = s[j].time; break }
+                    // A second drop before refilling ends the search.
+                    if (isDrop(s[j - 1].value, s[j].value, bucket)) break
+                    if (s[j].value >= target) { refilled = s[j].time; break }
                     j++
                 }
                 events += RefillEvent(cur.time, prev.value, cur.value, refilled)
@@ -63,6 +102,12 @@ object Refill {
             else -> RefillVerdict.UNKNOWN
         }
         val typical = refills.mapNotNull { it.daysToRefill }.sorted().let { if (it.isEmpty()) null else it[it.size / 2] }
-        return RefillReport(verdict, events, typical)
+        return RefillReport(verdict, events, typical, bucket)
+    }
+
+    /** The stronger of an app's cache and data reports. On a tie, cache wins: it is measured, not guessed. */
+    fun pick(cache: RefillReport?, data: RefillReport?): RefillReport? {
+        fun rank(r: RefillReport?) = r?.verdict?.ordinal ?: -1
+        return if (rank(data) > rank(cache)) data else cache ?: data
     }
 }

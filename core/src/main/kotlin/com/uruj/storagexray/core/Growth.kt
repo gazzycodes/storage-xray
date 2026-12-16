@@ -18,10 +18,22 @@ data class Change(
 ) {
     val delta: Long get() = after - before
 
-    /** Which part grew the most, in plain words. */
+    /** Which part moved the most in the direction of the change (grew most when it grew, shrank most when it shrank). */
     val mainPart: String get() {
         val parts = listOf("app" to appDelta, "data" to dataDelta, "cache" to cacheDelta)
-        return parts.maxByOrNull { it.second }?.first ?: "data"
+        val pick = if (delta >= 0) parts.maxByOrNull { it.second } else parts.minByOrNull { it.second }
+        return pick?.first ?: "data"
+    }
+
+    /**
+     * The parts that moved, biggest first, like "data +300 MB · cache +12 MB". Parts under 1 MB are left
+     * out. [dataName] renames data for apps known to keep their cache there.
+     */
+    fun parts(dataName: String = "data"): String {
+        val all = listOf("app" to appDelta, dataName to dataDelta, "cache" to cacheDelta)
+            .filter { kotlin.math.abs(it.second) >= Units.MB }
+            .sortedByDescending { kotlin.math.abs(it.second) }
+        return if (all.isEmpty()) Units.delta(delta) else all.joinToString(" · ") { "${it.first} ${Units.delta(it.second)}" }
     }
 }
 

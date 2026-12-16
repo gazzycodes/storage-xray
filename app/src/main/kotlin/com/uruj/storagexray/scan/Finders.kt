@@ -34,6 +34,10 @@ data class CleanReport(
     val chats: Map<ChatApp, Map<ChatKind, Long>>,
     val chatSentBytes: Map<ChatApp, Long>,
     val photosAnalysed: Int,
+    /** Files in Android/media/<app> of installed apps on the phone. Android already counts these in that app's data. */
+    val appMediaBytes: Long = 0,
+    /** Files on other drives, like an SD card. They are not part of the phone's used space. */
+    val otherDriveBytes: Long = 0,
 ) {
     fun group(kind: FinderKind) = groups.firstOrNull { it.kind == kind }
 
@@ -58,6 +62,10 @@ class Finders(
         val rel = HashMap<String, String>(scan.files.size * 2)
         val cls = HashMap<String, FileClass>(scan.files.size * 2)
         val byCategory = HashMap<Category, Long>()
+        var appMediaBytes = 0L
+        var otherDrive = 0L
+        val installedCache = HashMap<String, Boolean>()
+        fun installed(pkg: String) = installedCache.getOrPut(pkg) { AppStats.isInstalled(pm, pkg) }
         val chats = HashMap<ChatApp, HashMap<ChatKind, Long>>()
         val chatSent = HashMap<ChatApp, Long>()
         val offerable = ArrayList<FileEntry>(scan.files.size)
@@ -65,8 +73,17 @@ class Finders(
             val r = Volumes.relative(f.path, vols)
             val c = Classifier.classify(r)
             rel[f.path] = r; cls[f.path] = c
+            // Android's app sizes already include Android/data, Android/obb and Android/media/<app> on the
+            // phone's own storage, so counting them here too would count them twice.
+            val onPhone = Volumes.of(f.path, vols)?.primary != false
             val inPrivate = r.startsWith("Android/data/", true) || r.startsWith("Android/obb/", true)
-            if (!inPrivate) byCategory.merge(c.category, f.size, Long::plus) // already counted in app sizes
+            val mediaPkg = if (r.startsWith("Android/media/", true)) r.split('/').getOrNull(2) else null
+            val appMedia = onPhone && mediaPkg != null && installed(mediaPkg)
+            when {
+                !onPhone -> otherDrive += f.size
+                appMedia -> appMediaBytes += f.size
+                !inPrivate -> byCategory.merge(c.category, f.size, Long::plus)
+            }
             val chat = c.chat
             if (chat != null) {
                 chats.getOrPut(chat) { HashMap() }.merge(c.chatKind ?: ChatKind.OTHER, f.size, Long::plus)
@@ -129,7 +146,7 @@ class Finders(
         if (empty.isNotEmpty()) groups += CandidateGroup(FinderKind.EMPTY_FOLDERS, empty)
 
         // Photos: similar sets, blurry shots, likely forwards.
-        onPartial(CleanReport(now, groups.sortedByDescending { it.preselectedBytes * 4 + it.totalBytes }, byCategory, chats, chatSent, 0))
+        onPartial(CleanReport(now, groups.sortedByDescending { it.preselectedBytes * 4 + it.totalBytes }, byCategory, chats, chatSent, 0, appMediaBytes, otherDrive))
         onStep("Checking photos")
         val facts = analyzer.analyse(offerable) { done, total -> onPhotos(done, total) }
         coroutineContext.ensureActive()
@@ -155,7 +172,7 @@ class Finders(
             .map { Candidate(it.print.file, Safety.CHECK, "Received ${(seen[it.print.hash] ?: 2)} times, no camera details") }
         if (forwards.isNotEmpty()) groups += CandidateGroup(FinderKind.FORWARDS, forwards)
 
-        return CleanReport(now, groups.sortedByDescending { it.preselectedBytes * 4 + it.totalBytes }, byCategory, chats, chatSent, facts.size)
+        return CleanReport(now, groups.sortedByDescending { it.preselectedBytes * 4 + it.totalBytes }, byCategory, chats, chatSent, facts.size, appMediaBytes, otherDrive)
     }
 
     private fun apkCandidate(f: FileEntry): Candidate? {

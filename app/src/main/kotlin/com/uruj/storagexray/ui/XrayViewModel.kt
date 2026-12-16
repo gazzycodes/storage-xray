@@ -18,6 +18,7 @@ import com.uruj.storagexray.core.InsightEngine
 import com.uruj.storagexray.core.InsightInput
 import com.uruj.storagexray.core.Point
 import com.uruj.storagexray.core.Refill
+import com.uruj.storagexray.core.RefillBucket
 import com.uruj.storagexray.core.RefillReport
 import com.uruj.storagexray.core.Rule
 import com.uruj.storagexray.core.RuleEngine
@@ -243,11 +244,18 @@ class XrayViewModel(app: Application) : AndroidViewModel(app) {
         val history = db.history(now - 90 * Units.DAY_MS, withFolders = true)
         val labels = meta.mapValues { it.value.label }
         val lastUsed = if (_perms.value.usageAccess) AppStats.lastUsed(ctx) else emptyMap()
+        val installed = AppStats.installTimes(ctx)
+        // Watch both of Android's buckets: some apps (Spotify) keep their cache inside their data.
         val caches = db.allCacheSeries(now - 60 * Units.DAY_MS)
-        val refills = caches.mapValues { Refill.analyse(it.value, now) }
+        val datas = db.allDataSeries(now - 60 * Units.DAY_MS)
+        val refills = (caches.keys + datas.keys).mapNotNull { pkg ->
+            val c = caches[pkg]?.let { Refill.analyse(it, now, RefillBucket.CACHE, installed[pkg]) }
+            val d = datas[pkg]?.let { Refill.analyse(it, now, RefillBucket.DATA, installed[pkg]) }
+            Refill.pick(c, d)?.let { pkg to it }
+        }.toMap()
         val binItems = bin.items()
         val freed30 = db.freedSince(now - 30 * Units.DAY_MS)
-        val insights = InsightEngine.build(InsightInput(history, labels, lastUsed, refills, now, zone, binItems.sumOf { it.size }, freed30, AppStats.installTimes(ctx)))
+        val insights = InsightEngine.build(InsightInput(history, labels, lastUsed, refills, now, zone, binItems.sumOf { it.size }, freed30, installed))
         val latest = history.lastOrNull()
         val week = Growth.recentAppChanges(history, 7 * Units.DAY_MS)
         val folderWeek = latest?.let { l -> Growth.baseline(history.filter { it.folders.isNotEmpty() }, now - 7 * Units.DAY_MS)?.takeIf { it.time != l.time && l.folders.isNotEmpty() }?.let { Growth.explainFolders(Growth.folderChanges(it, l)) } } ?: emptyList()

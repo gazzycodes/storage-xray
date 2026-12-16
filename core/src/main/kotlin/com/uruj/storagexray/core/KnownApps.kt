@@ -1,13 +1,23 @@
 package com.uruj.storagexray.core
 
 /** Where, inside a well-known app, its storage can be capped or reviewed. Menus vary a little by app version. */
-data class AppTip(val pkg: String, val where: String, val why: String)
+data class AppTip(
+    val pkg: String,
+    val where: String,
+    val why: String,
+    /**
+     * Set only for apps confirmed to keep their cache inside their data, where Android counts it as data
+     * and not cache. Names what that cache holds, like "song cache".
+     */
+    val cacheInData: String? = null,
+)
 
 object KnownApps {
     val tips: Map<String, AppTip> = listOf(
         AppTip("com.spotify.music",
-            "In Spotify: Settings, then Storage. Remove downloads you no longer play there.",
-            "Spotify keeps recently streamed songs in its cache and fills it again as you listen. Clearing it only costs mobile data."),
+            "In Spotify: Settings, then Data-saving and offline, then Storage (just Storage on older versions). Lower Cache limit, or tap Clear cache. Your downloads are listed there too.",
+            "Spotify keeps songs you streamed in a cache inside its own data, so Android counts it as data, not cache. It fills again as you listen, up to the Cache limit you set.",
+            cacheInData = "song cache"),
         AppTip("org.telegram.messenger",
             "In Telegram: Settings, then Data and Storage, then Storage Usage. Set Keep Media to 1 week and lower Maximum Cache Size.",
             "Telegram saves every photo and video you scroll past. A cache limit makes it clean up on its own."),
@@ -56,6 +66,9 @@ object KnownApps {
         AppTip("com.jio.media.jiobeats",
             "In JioSaavn: My Library, then Downloads.",
             "Downloaded songs stay on the phone until removed."),
+        AppTip("com.android.vending",
+            "In Android: Settings, then Apps, then Google Play Store, then Storage, then Clear cache.",
+            "Play Store's cache holds temporary files it downloaded. Clearing it doesn't sign you out or remove any app, and Android also trims caches on its own when space runs low."),
     ).associateBy { it.pkg }
 
     fun tip(pkg: String): AppTip? = tips[pkg]

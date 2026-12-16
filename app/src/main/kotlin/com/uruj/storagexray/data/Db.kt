@@ -130,6 +130,16 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xray.db", nu
         return out
     }
 
+    /** Each app's data without its cache, over time. Apps like Spotify keep their cache in here. */
+    fun allDataSeries(since: Long): Map<String, List<Point>> {
+        val out = HashMap<String, MutableList<Point>>()
+        readableDatabase.rawQuery(
+            "SELECT a.pkg,s.time,MAX(a.data-a.cache,0) FROM app_sizes a JOIN snapshots s ON s.id=a.snap WHERE s.time>=? ORDER BY s.time",
+            arrayOf(since.toString())
+        ).use { while (it.moveToNext()) out.getOrPut(it.getString(0)) { mutableListOf() } += Point(it.getLong(1), it.getLong(2)) }
+        return out
+    }
+
     fun folderSeries(path: String, since: Long = 0): List<Point> =
         readableDatabase.rawQuery(
             "SELECT s.time,f.bytes FROM folder_sizes f JOIN snapshots s ON s.id=f.snap WHERE f.path=? AND s.time>=? ORDER BY s.time",

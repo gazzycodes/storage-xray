@@ -110,6 +110,49 @@ class GrowthTest {
 class RefillTest {
     private fun p(day: Double, mb: Long) = Point((day * DAY_MS).toLong(), mb * MB)
 
+    @Test fun dataBucketCatchesCacheKeptInData() {
+        // Spotify: 2 GB of downloads plus a 720 MB song cache in its data. Clearing the cache drops data by 27%.
+        val s = listOf(p(0.0, 2720), p(1.0, 2000), p(2.5, 2600), p(4.0, 2720), p(5.0, 2010), p(6.0, 2700))
+        val r = Refill.analyse(s, 7 * DAY_MS, RefillBucket.DATA)
+        assertEquals(RefillVerdict.REFILLER, r.verdict)
+        assertEquals(RefillBucket.DATA, r.bucket)
+        // The cache-bucket rule would miss it: data never fell to 40%.
+        assertEquals(RefillVerdict.UNKNOWN, Refill.analyse(s, 7 * DAY_MS).verdict)
+        val t = InsightEngine.refillText(r, "com.spotify.music", "Spotify")
+        assertEquals("Clearing Spotify doesn't last", t.title)
+        assertTrue(t.body, t.body.contains("song cache inside its data") && t.body.contains("2 times"))
+        assertEquals(Confidence.MEASURED, t.confidence)
+    }
+
+    @Test fun unknownAppDataRefillIsOnlyLikely() {
+        val r = Refill.analyse(listOf(p(0.0, 1000), p(1.0, 400), p(2.0, 950)), 3 * DAY_MS, RefillBucket.DATA)
+        assertEquals(RefillVerdict.LIKELY_REFILLER, r.verdict)
+        val t = InsightEngine.refillText(r, "x.y", "Chatty")
+        assertEquals(Confidence.LIKELY, t.confidence)
+        assertTrue(t.body, t.body.contains("If you deleted downloads or chats on purpose"))
+    }
+
+    @Test fun deletingRealDataDoesNotLookLikeARefill() {
+        // Deleted 1.5 GB of downloads and it stayed gone: clearing helped, not a refill.
+        val kept = listOf(p(0.0, 3000), p(1.0, 1500), p(4.0, 1550), p(10.0, 1600))
+        assertEquals(RefillVerdict.CLEARING_HELPS, Refill.analyse(kept, 11 * DAY_MS, RefillBucket.DATA).verdict)
+        // Small drops in big data, like one chat deleted, are ignored.
+        val small = listOf(p(0.0, 5000), p(1.0, 4920), p(2.0, 5000))
+        assertEquals(RefillVerdict.UNKNOWN, Refill.analyse(small, 3 * DAY_MS, RefillBucket.DATA).verdict)
+        // A reinstall between two snapshots is the app starting over, not a clear.
+        val reinstall = listOf(p(0.0, 1000), p(2.0, 10), p(3.0, 900))
+        assertEquals(RefillVerdict.UNKNOWN, Refill.analyse(reinstall, 4 * DAY_MS, RefillBucket.DATA, reinstalledAt = DAY_MS).verdict)
+    }
+
+    @Test fun pickPrefersTheStrongerBucketAndCacheOnATie() {
+        val cache = Refill.analyse(listOf(p(0.0, 1000), p(1.0, 10), p(3.0, 800)), 4 * DAY_MS)
+        val data = Refill.analyse(listOf(p(0.0, 2000), p(1.0, 1000), p(3.0, 1900)), 4 * DAY_MS, RefillBucket.DATA)
+        assertEquals(RefillBucket.CACHE, Refill.pick(cache, data)!!.bucket)
+        val none = Refill.analyse(emptyList(), 0)
+        assertEquals(RefillBucket.DATA, Refill.pick(none, data)!!.bucket)
+        assertEquals(null, Refill.pick(null, null))
+    }
+
     @Test fun refillerAfterTwoRefills() {
         val s = listOf(p(0.0, 2000), p(1.0, 2100), p(1.2, 10), p(2.0, 900), p(3.5, 1600), p(5.0, 2000), p(5.1, 5), p(6.0, 1500))
         val r = Refill.analyse(s, (7 * DAY_MS))
@@ -417,6 +460,36 @@ class InsightTest {
         assertEquals("Camera", FolderNames.name("/storage/emulated/0/DCIM/Camera", l))
         assertEquals("some.game game data", FolderNames.name("/storage/1A2B-3C4D/Android/obb/some.game", l))
         assertEquals("DCIM/Camera", FolderNames.relative("/storage/1A2B-3C4D/DCIM/Camera"))
+        assertEquals("SD card", FolderNames.name("/storage/1A2B-3C4D", l))
+    }
+
+    @Test fun folderSubtitleNeverRepeatsTheName() {
+        val l = mapOf("com.whatsapp" to "WhatsApp")
+        fun w(p: String) = FolderNames.where(p, FolderNames.name(p, l))
+        assertEquals("in phone storage", w("/storage/emulated/0/Download"))
+        assertEquals("in DCIM", w("/storage/emulated/0/DCIM/Camera"))
+        assertEquals("Android/media/com.whatsapp", w("/storage/emulated/0/Android/media/com.whatsapp"))
+        assertEquals("in SD card", w("/storage/1A2B-3C4D/Movies"))
+        assertEquals("whole phone storage", w("/storage/emulated/0"))
+    }
+
+    private fun spotify(cacheDelta: Long, dataDelta: Long) =
+        Change("com.spotify.music", 1000 * MB, 1000 * MB + cacheDelta + dataDelta, dataDelta = dataDelta, cacheDelta = cacheDelta)
+
+    @Test fun growerNamesCacheKeptInData() {
+        val (body, conf) = InsightEngine.growerText(spotify(2 * MB, 313 * MB), "Spotify", null)
+        assertTrue(body, body.startsWith("Mostly its song cache, which Spotify keeps inside its data"))
+        assertTrue(body, body.contains("data +313 MB · cache +2 MB"))
+        assertEquals(Confidence.MEASURED, conf)
+        // An unknown app's data growth is described as data, with what data can be.
+        val other = Change("x.y", 0, 300 * MB, dataDelta = 300 * MB)
+        assertTrue(InsightEngine.growerText(other, "X", null).first.startsWith("data +300 MB. Data is what the app saved"))
+    }
+
+    @Test fun shrinkingAppNamesThePartThatShrank() {
+        val c = Change("a", 900 * MB, 500 * MB, appDelta = 5 * MB, dataDelta = 10 * MB, cacheDelta = -415 * MB)
+        assertEquals("cache", c.mainPart)
+        assertEquals("cache -415 MB · data +10 MB · app +5 MB", c.parts())
     }
 
     @Test fun emptyHistoryGivesNothing() {

@@ -1,6 +1,8 @@
 package com.uruj.storagexray.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -151,9 +153,18 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
                 report?.byCategory?.entries?.sortedByDescending { it.value }?.forEach { (c, b) ->
                     LegendRow(c.label, b, X.category(c), total) { nav.go(Screen.Explorer(null)) }
                 }
-                if (o.systemBytes > 0 && report != null) LegendRow("System and other", (used - o.appsBytes - (report?.byCategory?.values?.sum() ?: 0)).coerceAtLeast(0), X.Faint, total) { lesson = Lessons.SYSTEM.id }
-                if (o.cacheBytes > 0) Text("Of the apps, ${Units.bytes(o.cacheBytes)} is cache, which apps rebuild on their own.",
+                val rest = (used - o.appsBytes - (report?.byCategory?.values?.sum() ?: 0)).coerceAtLeast(0)
+                if (report != null && o.appsBytes > 0 && rest > 0) LegendRow("System and other", rest, X.Faint, total) { lesson = Lessons.SYSTEM.id }
+                // Say what the app number already holds, so nothing looks counted twice or missing.
+                val notes = buildList {
+                    if (o.cacheBytes > 0) add("${Units.bytes(o.cacheBytes)} is cache")
+                    report?.appMediaBytes?.takeIf { it >= Units.MB }?.let { add("${Units.bytes(it)} is app media in Android/media, like WhatsApp's") }
+                }
+                if (notes.isNotEmpty()) Text("Of the apps, ${notes.joinToString(", and ")}. Android counts both inside the apps.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp).clickable { lesson = Lessons.CACHE.id })
+                report?.otherDriveBytes?.takeIf { it >= Units.MB }?.let {
+                    Text("Your SD card holds ${Units.bytes(it)} more. It isn't part of this ring.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                }
             }
         }
         item { SectionHeader("Insights") }
@@ -182,12 +193,13 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
             Panel {
                 if (o.weekApps.isEmpty() && o.weekFolders.isEmpty()) Text("This fills in after a few snapshots. Come back tomorrow.", style = MaterialTheme.typography.bodyMedium)
                 o.weekApps.filter { !it.isNew }.take(6).forEach { c ->
-                    ChangeRow(vm.label(c.key), "${c.mainPart} ${Units.delta(c.delta)}", c.delta, pkg = c.key) { nav.go(Screen.App(c.key)) }
+                    val dataName = com.uruj.storagexray.core.KnownApps.tip(c.key)?.cacheInData?.let { "$it in data" } ?: "data"
+                    ChangeRow(vm.label(c.key), c.parts(dataName), c.delta, pkg = c.key) { nav.go(Screen.App(c.key)) }
                 }
                 o.weekFolders.take(4).forEach { c ->
-                    val rel = FolderNames.relative(c.key)
                     val name = FolderNames.name(c.key, vm.labels())
-                    ChangeRow(if (c.rest) "Other files in $name" else name, rel.ifBlank { "folder" }, c.delta) { nav.go(Screen.Explorer(c.key)) }
+                    ChangeRow(if (c.rest) "Other files in $name" else name,
+                        if (c.rest) "not in the folders above" else FolderNames.where(c.key, name), c.delta) { nav.go(Screen.Explorer(c.key)) }
                 }
             }
         }
@@ -267,6 +279,11 @@ private fun InsightCard(i: Insight, onOpen: () -> Unit, onLesson: (String) -> Un
     Panel(Modifier.padding(bottom = 10.dp), onClick = onOpen, glow = i.priority >= 70) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(i.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            // Anything that isn't a plain measurement says so, so a guess never reads as a fact.
+            i.confidence.tag?.let { t ->
+                Text(t.uppercase(), style = MaterialTheme.typography.labelSmall, color = X.Amber,
+                    modifier = Modifier.padding(start = 8.dp).border(1.dp, X.Amber.copy(alpha = 0.5f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+            }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = X.Dim)
         }
         Spacer(Modifier.height(4.dp))

@@ -95,10 +95,12 @@ fun AppDetailScreen(vm: XrayViewModel, nav: Nav, pkg: String) {
                 StackBar(listOf(s.appBytes to X.Violet, (s.dataBytes - s.cacheBytes).coerceAtLeast(0) to X.Cyan, s.cacheBytes to X.Amber), height = 12.dp)
                 Spacer(Modifier.height(10.dp))
                 Part("App", s.appBytes, X.Violet, "The program itself. Only shrinks if you uninstall updates.")
-                Part("Data", (s.dataBytes - s.cacheBytes).coerceAtLeast(0), X.Cyan, "Downloads, offline files, chats and settings.") { lesson = Lessons.DATA.id }
+                Part("Data", (s.dataBytes - s.cacheBytes).coerceAtLeast(0), X.Cyan,
+                    tip?.cacheInData?.let { "Includes its $it: $label keeps it here, so Android can't count it as cache." }
+                        ?: "Downloads, offline files, chats, its Android/media folder, and any cache it keeps here.") { lesson = Lessons.DATA.id }
                 Part("Cache", s.cacheBytes, X.Amber, "Safe to clear. The app rebuilds it as you use it.") { lesson = Lessons.CACHE.id }
                 val extra = privateSizes.filterKeys { it.endsWith("/Android/data/$pkg") || it.endsWith("/Android/obb/$pkg") }.values.sum()
-                if (extra > 0) Text("Of its data, ${Units.bytes(extra)} sits in Android/data and obb.", style = MaterialTheme.typography.bodySmall)
+                if (extra > 0) Text("Of its size, ${Units.bytes(extra)} sits in Android/data and Android/obb.", style = MaterialTheme.typography.bodySmall)
             }
         }
         item {
@@ -106,6 +108,9 @@ fun AppDetailScreen(vm: XrayViewModel, nav: Nav, pkg: String) {
             Panel {
                 AreaChart(series.map { Point(it.first, it.second.total) }, color = X.Cyan)
                 if (series.size >= 2) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("Data", style = MaterialTheme.typography.labelSmall, color = X.Cyan)
+                    AreaChart(series.map { Point(it.first, (it.second.dataBytes - it.second.cacheBytes).coerceAtLeast(0)) }, color = X.Cyan)
                     Spacer(Modifier.height(6.dp))
                     Text("Cache", style = MaterialTheme.typography.labelSmall, color = X.Amber)
                     AreaChart(series.map { Point(it.first, it.second.cacheBytes) }, color = X.Amber)
@@ -118,13 +123,19 @@ fun AppDetailScreen(vm: XrayViewModel, nav: Nav, pkg: String) {
             Panel(glow = refill?.verdict == RefillVerdict.REFILLER) {
                 when (refill?.verdict) {
                     RefillVerdict.REFILLER, RefillVerdict.LIKELY_REFILLER -> {
-                        Text("Clearing this cache doesn't last", style = MaterialTheme.typography.titleMedium)
-                        val d = refill.typicalDays
-                        Text("You cleared it ${refill.events.size} times and it was back ${if (d == null) "soon" else if (d < 1) "within a day" else "in about ${kotlin.math.ceil(d).toInt()} days"}. A limit inside the app works better.",
-                            style = MaterialTheme.typography.bodyMedium)
+                        val t = com.uruj.storagexray.core.InsightEngine.refillText(refill, pkg, label)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(t.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            t.confidence.tag?.let { Text(it.uppercase(), style = MaterialTheme.typography.labelSmall, color = X.Amber) }
+                        }
+                        Text(t.body, style = MaterialTheme.typography.bodyMedium)
+                        Text("Seen: dropped ${refill.events.size} ${if (refill.events.size == 1) "time" else "times"}, came back ${refill.refills}. " +
+                            "Watching ${if (refill.bucket == com.uruj.storagexray.core.RefillBucket.DATA) "its data" else "its cache"} in the daily snapshots.",
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                         Text("Why does this happen?", color = X.Cyan, modifier = Modifier.padding(top = 6.dp).clickable { lesson = Lessons.REFILL.id }, style = MaterialTheme.typography.bodySmall)
                     }
-                    RefillVerdict.CLEARING_HELPS -> Text("Clearing the cache helped last time: it stayed small.", style = MaterialTheme.typography.bodyMedium)
+                    RefillVerdict.CLEARING_HELPS -> Text(if (refill.bucket == com.uruj.storagexray.core.RefillBucket.DATA) "Its data dropped and stayed down for a week, so whatever was removed didn't come back."
+                        else "Its cache was cleared and stayed small for a week, so clearing helped.", style = MaterialTheme.typography.bodyMedium)
                     else -> {}
                 }
                 if (tip != null) {

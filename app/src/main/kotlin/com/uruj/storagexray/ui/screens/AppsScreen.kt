@@ -105,7 +105,7 @@ private fun AppListRow(r: AppRow, max: Long, onClick: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(r.info.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val tags = buildList {
-                        if (r.refill?.verdict == RefillVerdict.REFILLER || r.refill?.verdict == RefillVerdict.LIKELY_REFILLER) add("refills its cache")
+                        if (r.refill?.isRefiller == true) add(if (r.refill.bucket == com.uruj.storagexray.core.RefillBucket.DATA) "refills its data" else "refills its cache")
                         if (!r.info.enabled) add("frozen")
                         if (r.budget?.over == true) add("over budget")
                         r.lastUsed?.let { val d = (System.currentTimeMillis() - it) / Units.DAY_MS; if (d >= 30) add("unused $d days") }
