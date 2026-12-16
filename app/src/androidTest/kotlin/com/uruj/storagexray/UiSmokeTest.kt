@@ -46,7 +46,7 @@ class UiSmokeTest {
         need("storage x-ray")
         device.wait(Until.gone(By.text(Pattern.compile("(?i).*(scanning|looking through).*"))), 180_000)
         val gear = device.wait(Until.findObject(By.desc("Settings")), 10_000)
-        assertNotNull("settings button", gear); gear.click()
+        assertNotNull("settings button", gear); gear!!.click()
         need("green phosphor|deep navy|clean and bright")
         for (name in listOf("Light", "Geek", "Dark", "Light")) {
             device.findObject(By.text(name))!!.click()
@@ -63,7 +63,7 @@ class UiSmokeTest {
         E2E.ctx.startActivity(i)
         need("auto-clean rules")
         val run = device.wait(Until.findObject(By.text("Run now")), 15_000)
-        assertNotNull("run now button", run); run.click()
+        assertNotNull("run now button", run); run!!.click()
         // The card answers straight away, then shows what the run found.
         need("waiting for the scan|running this rule|nothing matched|moved|found|access", 5_000)
         need("nothing matched|moved|found|needs all files|couldn't read", 240_000)
