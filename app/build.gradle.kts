@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.ailegr.storagexray"
+    namespace = "io.github.gazzycodes.storagexray"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.ailegr.storagexray"
+        applicationId = "io.github.gazzycodes.storagexray"
         // Android 10 and newer. Android 8 and 9 lack the storage APIs the history relies on
         // in a consistent way, and they are a tiny share of phones now.
         minSdk = 29
@@ -34,9 +34,6 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-        }
-        debug {
-            applicationIdSuffix = ".debug"
         }
     }
 
