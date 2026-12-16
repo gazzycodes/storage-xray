@@ -338,7 +338,7 @@ class InsightTest {
             Snapshot(10 * DAY_MS + d * DAY_MS, 128 * GB, 20 * GB - d * 600 * MB, mapOf(
                 "com.spotify.music" to AppSize("com.spotify.music", 100 * MB, (1000 + d * 200L) * MB, (800 + d * 200L) * MB),
                 "old.app" to AppSize("old.app", 600 * MB, 100 * MB, 0),
-            ), mapOf("/s/WhatsApp" to (1000 + d * 100L) * MB))
+            ), mapOf("/s" to (5000 + d * 100L) * MB, "/s/WhatsApp" to (1000 + d * 100L) * MB))
         }
         val refill = Refill.analyse(listOf(Point(0, 2 * GB), Point(DAY_MS, 0), Point(2 * DAY_MS, 2 * GB), Point(3 * DAY_MS, 0), Point(4 * DAY_MS, 2 * GB)), now)
         val ins = InsightEngine.build(InsightInput(h, mapOf("com.spotify.music" to "Spotify"), mapOf("old.app" to -15 * DAY_MS),
@@ -358,17 +358,65 @@ class InsightTest {
     @Test fun freshInstallStillGetsInsights() {
         val one = Snapshot(0, 128 * GB, 10 * GB, mapOf(
             "com.spotify.music" to AppSize("com.spotify.music", 100 * MB, 3 * GB, 2 * GB),
+            "com.google.android.apps.photos" to AppSize("com.google.android.apps.photos", 200 * MB, 4 * GB, 100 * MB),
             "small.app" to AppSize("small.app", 50 * MB, 50 * MB, 100 * MB),
         ))
-        val ins = InsightEngine.build(InsightInput(listOf(one), mapOf("com.spotify.music" to "Spotify"), emptyMap(), emptyMap(), DAY_MS, 0))
+        val labels = mapOf("com.spotify.music" to "Spotify", "com.google.android.apps.photos" to "Photos")
+        val ins = InsightEngine.build(InsightInput(listOf(one), labels, emptyMap(), emptyMap(), DAY_MS, 0))
         val kinds = ins.map { it.kind }
         assertTrue(InsightKind.NEARLY_FULL in kinds)
         assertTrue(ins.single { it.kind == InsightKind.BIG_CACHE }.title.startsWith("Spotify holds"))
-        assertEquals("com.spotify.music", ins.single { it.kind == InsightKind.BIG_APP }.pkg)
+        assertEquals("Photos is your biggest app", ins.single { it.kind == InsightKind.BIG_APP }.title)
+        // No install dates, so nothing is called new.
+        assertFalse(InsightKind.NEW_APP in kinds)
+        // The same app is never named twice.
+        assertEquals(ins.mapNotNull { it.pkg }.size, ins.mapNotNull { it.pkg }.toSet().size)
         // A roomy phone with small apps gets no filler cards.
         val roomy = InsightEngine.build(InsightInput(listOf(one.copy(freeBytes = 100 * GB, apps = mapOf("small.app" to one.apps["small.app"]!!))),
             emptyMap(), emptyMap(), emptyMap(), DAY_MS, 0))
         assertTrue(roomy.isEmpty())
+    }
+
+    @Test fun newAppComesFromInstallDateNotMissingSnapshot() {
+        val now = 30 * DAY_MS
+        val big = AppSize("com.spotify.music", 100 * MB, 3 * GB, 0)
+        // The older snapshot was taken without usage access, so it has no apps at all.
+        val h = listOf(Snapshot(now - 5 * DAY_MS, 128 * GB, 60 * GB), Snapshot(now, 128 * GB, 59 * GB, mapOf(big.pkg to big)))
+        val old = InsightEngine.build(InsightInput(h, emptyMap(), emptyMap(), emptyMap(), now, 0, installedAt = mapOf(big.pkg to now - 300 * DAY_MS)))
+        assertTrue(old.none { it.kind == InsightKind.NEW_APP || it.kind == InsightKind.GROWER })
+        assertTrue(Growth.recentAppChanges(h, 7 * DAY_MS).isEmpty())
+        val fresh = InsightEngine.build(InsightInput(h, emptyMap(), emptyMap(), emptyMap(), now, 0, installedAt = mapOf(big.pkg to now - 2 * DAY_MS)))
+        assertEquals(1, fresh.count { it.kind == InsightKind.NEW_APP })
+        // The latest snapshot losing its app sizes doesn't read as every app shrinking.
+        assertTrue(Growth.recentAppChanges(h + Snapshot(now + 1, 128 * GB, 59 * GB), 7 * DAY_MS).isEmpty())
+    }
+
+    @Test fun folderGrowthShowsOnlyTheFolderThatGrew() {
+        val r = "/storage/emulated/0"
+        fun ch(k: String, d: Long) = Change(k, 1 * GB, 1 * GB + d)
+        // 112 MB of WhatsApp media shows at every level, plus 42 MB of small stuff elsewhere.
+        val one = Growth.explainFolders(listOf(ch(r, 154 * MB), ch("$r/Android", 112 * MB), ch("$r/Android/media", 112 * MB), ch("$r/Android/media/com.whatsapp", 112 * MB)))
+        assertEquals(listOf("$r/Android/media/com.whatsapp"), one.map { it.key })
+        assertEquals(112 * MB, one[0].delta)
+        // A parent that grew far beyond its listed child stays, with only the rest.
+        val two = Growth.explainFolders(listOf(ch(r, 3 * GB), ch("$r/Android", 2 * GB), ch("$r/Android/media", 112 * MB), ch("$r/Android/media/com.whatsapp", 112 * MB), ch("$r/Movies", -500 * MB)))
+        val android = two.single { it.key == "$r/Android" }
+        assertTrue(android.rest); assertEquals(2 * GB - 112 * MB, android.delta)
+        assertTrue(two.none { it.key == r || it.key == "$r/Android/media" })
+        assertEquals(-500 * MB, two.single { it.key == "$r/Movies" }.delta)
+        // Siblings both count toward their parent.
+        val three = Growth.explainFolders(listOf(ch(r, 300 * MB), ch("$r/DCIM", 300 * MB), ch("$r/DCIM/Camera", 200 * MB), ch("$r/DCIM/Screenshots", 100 * MB)))
+        assertEquals(setOf("$r/DCIM/Camera", "$r/DCIM/Screenshots"), three.map { it.key }.toSet())
+        assertTrue(Growth.explainFolders(emptyList()).isEmpty())
+    }
+
+    @Test fun folderNames() {
+        val l = mapOf("com.whatsapp" to "WhatsApp")
+        assertEquals("WhatsApp media", FolderNames.name("/storage/emulated/0/Android/media/com.whatsapp", l))
+        assertEquals("Phone storage", FolderNames.name("/storage/emulated/0", l))
+        assertEquals("Camera", FolderNames.name("/storage/emulated/0/DCIM/Camera", l))
+        assertEquals("some.game game data", FolderNames.name("/storage/1A2B-3C4D/Android/obb/some.game", l))
+        assertEquals("DCIM/Camera", FolderNames.relative("/storage/1A2B-3C4D/DCIM/Camera"))
     }
 
     @Test fun emptyHistoryGivesNothing() {

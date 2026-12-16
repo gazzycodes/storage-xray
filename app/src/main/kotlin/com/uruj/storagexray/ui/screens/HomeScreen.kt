@@ -45,6 +45,7 @@ import com.uruj.storagexray.core.ForecastResult
 import com.uruj.storagexray.core.Growth
 import com.uruj.storagexray.core.Insight
 import com.uruj.storagexray.core.InsightKind
+import com.uruj.storagexray.core.FolderNames
 import com.uruj.storagexray.core.Lessons
 import com.uruj.storagexray.core.Point
 import com.uruj.storagexray.core.Units
@@ -183,7 +184,11 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
                 o.weekApps.filter { !it.isNew }.take(6).forEach { c ->
                     ChangeRow(vm.label(c.key), "${c.mainPart} ${Units.delta(c.delta)}", c.delta, pkg = c.key) { nav.go(Screen.App(c.key)) }
                 }
-                o.weekFolders.take(4).forEach { c -> ChangeRow(c.key.substringAfterLast('/'), "folder", c.delta) { nav.go(Screen.Explorer(c.key)) } }
+                o.weekFolders.take(4).forEach { c ->
+                    val rel = FolderNames.relative(c.key)
+                    val name = FolderNames.name(c.key, vm.labels())
+                    ChangeRow(if (c.rest) "Other files in $name" else name, rel.ifBlank { "folder" }, c.delta) { nav.go(Screen.Explorer(c.key)) }
+                }
             }
         }
         item {

@@ -25,6 +25,8 @@ data class InsightInput(
     val zoneOffsetMs: Long,
     val binPendingBytes: Long = 0,
     val freedLast30Days: Long = 0,
+    /** Package to its real install time, for apps the user installed. Only these can be called new. */
+    val installedAt: Map<String, Long> = emptyMap(),
 )
 
 object InsightEngine {
@@ -54,7 +56,9 @@ object InsightEngine {
             out += Insight(InsightKind.GROWER, "${label(c.key)} grew ${Units.delta(c.delta)} this week",
                 "Mostly its ${c.mainPart}.", 80 - i * 5, pkg = c.key, bytes = c.delta)
         }
-        week.filter { it.isNew && it.after >= 200 * Units.MB }.take(2).forEach { c ->
+        // "New" comes from Android's own install date, never from an app missing in an older snapshot.
+        latest.apps.values.filter { a -> (input.installedAt[a.pkg] ?: 0) >= input.now - 7 * Units.DAY_MS && a.total >= 200 * Units.MB }
+            .sortedByDescending { it.total }.take(2).map { Change(it.pkg, 0, it.total, isNew = true) }.forEach { c ->
             out += Insight(InsightKind.NEW_APP, "${label(c.key)} is new and takes ${Units.bytes(c.after)}",
                 "Installed in the last week.", 40, pkg = c.key, bytes = c.after)
         }
@@ -71,7 +75,7 @@ object InsightEngine {
 
         Growth.jumps(h.filter { it.time >= input.now - 3 * Units.DAY_MS }).take(2).forEach { (_, c) ->
             val isApp = latest.apps.containsKey(c.key) || c.key.contains('.') && !c.key.contains('/')
-            out += Insight(InsightKind.JUMP, "${if (isApp) label(c.key) else c.key.substringAfterLast('/')} jumped ${Units.delta(c.delta)}",
+            out += Insight(InsightKind.JUMP, "${if (isApp) label(c.key) else FolderNames.name(c.key, input.labels)} jumped ${Units.delta(c.delta)}",
                 "In a single snapshot.", 70, pkg = if (isApp) c.key else null, path = if (isApp) null else c.key, bytes = c.delta)
         }
 
@@ -83,11 +87,14 @@ object InsightEngine {
         }
 
         val folderKeys = latest.folders.keys
-        folderKeys.mapNotNull { k ->
+        val grows = folderKeys.filter { k -> folderKeys.any { o -> k.startsWith("$o/") } }.mapNotNull { k ->
             val series = h.mapNotNull { s -> s.folders[k]?.let { Point(s.time, it) } }
             if (Growth.onlyGrows(series)) k to Growth.perDay(series) else null
-        }.sortedByDescending { it.second }.take(2).forEach { (k, perDay) ->
-            out += Insight(InsightKind.ONLY_GROWS, "${k.substringAfterLast('/')} only ever grows",
+        }
+        // A parent only grows because its subfolder does; name the subfolder.
+        grows.filter { (k, _) -> grows.none { (o, _) -> o.startsWith("$k/") } }
+            .sortedByDescending { it.second }.take(2).forEach { (k, perDay) ->
+            out += Insight(InsightKind.ONLY_GROWS, "${FolderNames.name(k, input.labels)} only ever grows",
                 "About ${Units.bytes(perDay)} a day, and it never shrinks.", 45, path = k)
         }
 
@@ -101,7 +108,7 @@ object InsightEngine {
         }
 
         // These need only the latest snapshot, so a fresh install has something to show on day one.
-        val named = out.mapNotNull { it.pkg }.toSet()
+        val named = out.mapNotNull { it.pkg }.toMutableSet()
         if (out.none { it.kind == InsightKind.FORECAST } && latest.totalBytes > 0) {
             val pct = (latest.usedBytes * 100 / latest.totalBytes).toInt()
             if (pct >= 85) out += Insight(InsightKind.NEARLY_FULL, "Your phone is $pct% full",
@@ -110,12 +117,12 @@ object InsightEngine {
         }
         latest.apps.values.filter { it.cacheBytes >= 300 * Units.MB && it.pkg !in named }
             .sortedByDescending { it.cacheBytes }.take(2).forEachIndexed { i, a ->
+                named += a.pkg
                 out += Insight(InsightKind.BIG_CACHE, "${label(a.pkg)} holds ${Units.bytes(a.cacheBytes)} of cache",
                     "Cache is safe to clear, but it often comes back. I'll tell you if it refills.", 35 - i * 2,
                     pkg = a.pkg, bytes = a.cacheBytes, lessonId = Lessons.CACHE.id)
             }
-        latest.apps.values.filter { it.total >= 1024 * Units.MB && it.pkg !in named }
-            .maxByOrNull { it.total }?.let { a ->
+        latest.apps.values.maxByOrNull { it.total }?.takeIf { it.total >= 1024 * Units.MB && it.pkg !in named }?.let { a ->
                 val share = if (latest.usedBytes > 0) (a.total * 100 / latest.usedBytes).toInt() else 0
                 out += Insight(InsightKind.BIG_APP, "${label(a.pkg)} is your biggest app",
                     "It takes ${Units.bytes(a.total)}${if (share >= 1) ", about $share% of what you use" else ""}. Mostly its ${if (a.dataBytes >= a.appBytes) "data" else "app"}.", 25,
@@ -128,5 +135,24 @@ object InsightEngine {
             "Share it, or keep going.", 15)
 
         return out.sortedByDescending { it.priority }
+    }
+}
+
+/** Plain names for tracked folders, so "Android/media/com.whatsapp" reads as "WhatsApp media". */
+object FolderNames {
+    private val volume = Regex("^/storage/(emulated/\\d+|[^/]+)(/|$)")
+    private val appDir = Regex("^Android/(media|data|obb)/([^/]+)$")
+
+    /** The path inside its drive, like "Android/media/com.whatsapp". */
+    fun relative(path: String) = path.replace(volume, "").trimStart('/')
+
+    fun name(path: String, labels: Map<String, String>): String {
+        val rel = relative(path)
+        appDir.find(rel)?.let { m ->
+            val pkg = m.groupValues[2]
+            val app = labels[pkg] ?: pkg
+            return when (m.groupValues[1]) { "media" -> "$app media"; "data" -> "$app files"; else -> "$app game data" }
+        }
+        return rel.substringAfterLast('/').ifBlank { "Phone storage" }
     }
 }

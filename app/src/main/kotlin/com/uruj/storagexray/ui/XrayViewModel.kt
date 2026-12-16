@@ -159,6 +159,8 @@ class XrayViewModel(app: Application) : AndroidViewModel(app) {
     fun say(text: String, undoBin: List<Long> = emptyList()) { _toast.value = Toast(text, undoBin) }
     fun toastShown() { _toast.value = null }
 
+    fun labels(): Map<String, String> = meta.mapValues { it.value.label }
+
     fun label(pkg: String) = meta[pkg]?.label ?: _apps.value.firstOrNull { it.info.pkg == pkg }?.info?.label ?: pkg
 
     fun onResume() {
@@ -245,10 +247,10 @@ class XrayViewModel(app: Application) : AndroidViewModel(app) {
         val refills = caches.mapValues { Refill.analyse(it.value, now) }
         val binItems = bin.items()
         val freed30 = db.freedSince(now - 30 * Units.DAY_MS)
-        val insights = InsightEngine.build(InsightInput(history, labels, lastUsed, refills, now, zone, binItems.sumOf { it.size }, freed30))
+        val insights = InsightEngine.build(InsightInput(history, labels, lastUsed, refills, now, zone, binItems.sumOf { it.size }, freed30, AppStats.installTimes(ctx)))
         val latest = history.lastOrNull()
         val week = Growth.recentAppChanges(history, 7 * Units.DAY_MS)
-        val folderWeek = latest?.let { l -> Growth.baseline(history.filter { it.folders.isNotEmpty() }, now - 7 * Units.DAY_MS)?.takeIf { it.time != l.time && l.folders.isNotEmpty() }?.let { Growth.folderChanges(it, l) } } ?: emptyList()
+        val folderWeek = latest?.let { l -> Growth.baseline(history.filter { it.folders.isNotEmpty() }, now - 7 * Units.DAY_MS)?.takeIf { it.time != l.time && l.folders.isNotEmpty() }?.let { Growth.explainFolders(Growth.folderChanges(it, l)) } } ?: emptyList()
         val totals = AppStats.totals(ctx, _perms.value.usageAccess)
         val appsBytes = latest?.apps?.values?.sumOf { it.total } ?: 0
         val shared = totals.sharedTotal ?: 0
@@ -258,7 +260,7 @@ class XrayViewModel(app: Application) : AndroidViewModel(app) {
             used = history.map { Point(it.time, it.usedBytes) },
             forecast = Forecast.forecast(history),
             weekApps = week.filter { it.delta != 0L },
-            weekFolders = folderWeek.filter { it.delta != 0L && !it.isNew },
+            weekFolders = folderWeek,
             insights = insights,
             events = db.events(now - 90 * Units.DAY_MS),
             snapshots = db.snapshotCount(),

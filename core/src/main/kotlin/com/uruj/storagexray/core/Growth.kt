@@ -13,6 +13,8 @@ data class Change(
     val isNew: Boolean = false,
     /** True when the thing is gone in the later snapshot (uninstalled or deleted). */
     val isGone: Boolean = false,
+    /** For folders: only the growth not explained by a subfolder that is listed on its own. */
+    val rest: Boolean = false,
 ) {
     val delta: Long get() = after - before
 
@@ -64,10 +66,48 @@ object Growth {
 
     /** Changes over the last [windowMs] ending at the newest snapshot. Empty when there is only one snapshot. */
     fun recentAppChanges(history: List<Snapshot>, windowMs: Long): List<Change> {
-        val latest = history.maxByOrNull { it.time } ?: return emptyList()
-        val base = baseline(history, latest.time - windowMs) ?: return emptyList()
+        // Snapshots taken without usage access have no app sizes. Comparing against one would make
+        // every app look newly installed (or every app look removed), so skip them.
+        val withApps = history.filter { it.apps.isNotEmpty() }
+        val latest = withApps.maxByOrNull { it.time } ?: return emptyList()
+        if (latest.time != history.maxOf { it.time }) return emptyList()
+        val base = baseline(withApps, latest.time - windowMs) ?: return emptyList()
         if (base.time == latest.time) return emptyList()
         return appChanges(base, latest)
+    }
+
+    private fun isUnder(parent: String, child: String) = child.startsWith("$parent/")
+
+    /**
+     * Turns raw per-folder changes into the few that explain them. Folder sizes nest (a phone's storage
+     * holds Android, which holds media, which holds com.whatsapp), so the same growth shows at every
+     * level. This drops the storage roots, keeps the deepest folders, and keeps a parent only when it
+     * grew well beyond its listed subfolders, and then only by the part they don't explain.
+     * Growth and shrinking are handled apart; changes under [minDelta] are ignored.
+     */
+    fun explainFolders(changes: List<Change>, minDelta: Long = Units.MB): List<Change> {
+        val keys = changes.map { it.key }.toSet()
+        val roots = keys.filter { k -> keys.none { o -> isUnder(o, k) } }.toSet()
+        fun pass(list: List<Change>, sign: Int): List<Change> {
+            val full = HashMap<String, Long>()
+            val kept = mutableListOf<Change>()
+            for (c in list.sortedByDescending { it.key.count { ch -> ch == '/' } }) {
+                val amount = c.delta * sign
+                full[c.key] = amount
+                // Listed folders under this one that no other listed folder under this one already covers.
+                val kids = kept.filter { k -> isUnder(c.key, k.key) && kept.none { m -> m.key != k.key && isUnder(c.key, m.key) && isUnder(m.key, k.key) } }
+                val rest = amount - kids.sumOf { full[it.key] ?: 0 }
+                when {
+                    kids.isEmpty() -> kept += c
+                    rest >= maxOf(20 * Units.MB, amount / 4) -> kept += c.copy(before = c.after - rest * sign, rest = true)
+                }
+            }
+            return kept
+        }
+        val usable = changes.filter { it.key !in roots && !it.isNew && !it.isGone }
+        val grew = pass(usable.filter { it.delta >= minDelta }, 1)
+        val shrank = pass(usable.filter { -it.delta >= minDelta }, -1)
+        return (grew + shrank).sortedByDescending { it.delta }
     }
 
     /**
@@ -79,7 +119,7 @@ object Growth {
         val out = mutableListOf<Pair<Long, Change>>()
         for (i in 1 until s.size) {
             for (c in appChanges(s[i - 1], s[i])) if (!c.isNew && c.delta >= minBytes) out += s[i].time to c
-            for (c in folderChanges(s[i - 1], s[i])) if (!c.isNew && c.delta >= minBytes) out += s[i].time to c
+            for (c in explainFolders(folderChanges(s[i - 1], s[i]))) if (c.delta >= minBytes) out += s[i].time to c
         }
         return out.sortedByDescending { it.first }
     }

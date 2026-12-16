@@ -67,6 +67,14 @@ object AppStats {
         }
     }
 
+    /** Install times of apps the user installed (not preinstalled ones). Updates don't change these. */
+    fun installTimes(ctx: Context): Map<String, Long> = runCatching {
+        ctx.packageManager.getInstalledPackages(0).filter { pi ->
+            val f = pi.applicationInfo?.flags ?: return@filter false
+            f and ApplicationInfo.FLAG_SYSTEM == 0
+        }.associate { it.packageName to it.firstInstallTime }
+    }.getOrDefault(emptyMap())
+
     fun totals(ctx: Context, withStats: Boolean): StorageTotals {
         val ssm = ctx.getSystemService(StorageStatsManager::class.java)
         val uuid = StorageManager.UUID_DEFAULT
