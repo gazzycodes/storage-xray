@@ -57,7 +57,13 @@ class Finders(
     private val onPartial: (CleanReport) -> Unit = {},
     private val onPhotos: (done: Int, total: Int) -> Unit = { _, _ -> },
 ) {
-    suspend fun run(scan: ScanResult, now: Long = System.currentTimeMillis()): CleanReport {
+    /**
+     * [appData] is each app's data without cache, from the latest snapshot. It decides, per app, whether
+     * Android counted its Android/media folder in that data: the docs say it does, and when the data is at
+     * least as big as the folder we take that as confirmed and don't count the folder again. When the data
+     * is smaller, Android can't have counted it, so the folder stays in the file categories.
+     */
+    suspend fun run(scan: ScanResult, now: Long = System.currentTimeMillis(), appData: Map<String, Long> = emptyMap()): CleanReport {
         val vols = scan.volumes
         val rel = HashMap<String, String>(scan.files.size * 2)
         val cls = HashMap<String, FileClass>(scan.files.size * 2)
@@ -66,6 +72,13 @@ class Finders(
         var otherDrive = 0L
         val installedCache = HashMap<String, Boolean>()
         fun installed(pkg: String) = installedCache.getOrPut(pkg) { AppStats.isInstalled(pm, pkg) }
+        val phoneRoot = vols.firstOrNull { it.primary }?.root
+        val countedCache = HashMap<String, Boolean>()
+        fun mediaCounted(pkg: String) = countedCache.getOrPut(pkg) {
+            val folder = phoneRoot?.let { scan.folderSizes["$it/Android/media/$pkg"] } ?: 0L
+            val data = appData[pkg] ?: return@getOrPut false
+            data >= folder * 9 / 10
+        }
         val chats = HashMap<ChatApp, HashMap<ChatKind, Long>>()
         val chatSent = HashMap<ChatApp, Long>()
         val offerable = ArrayList<FileEntry>(scan.files.size)
@@ -78,7 +91,7 @@ class Finders(
             val onPhone = Volumes.of(f.path, vols)?.primary != false
             val inPrivate = r.startsWith("Android/data/", true) || r.startsWith("Android/obb/", true)
             val mediaPkg = if (r.startsWith("Android/media/", true)) r.split('/').getOrNull(2) else null
-            val appMedia = onPhone && mediaPkg != null && installed(mediaPkg)
+            val appMedia = onPhone && mediaPkg != null && installed(mediaPkg) && mediaCounted(mediaPkg)
             when {
                 !onPhone -> otherDrive += f.size
                 appMedia -> appMediaBytes += f.size

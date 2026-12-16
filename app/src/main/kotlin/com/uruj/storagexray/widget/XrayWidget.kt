@@ -49,8 +49,11 @@ class XrayWidget : GlanceAppWidget() {
         val h = runCatching { db.history(now - 21 * Units.DAY_MS, withFolders = false) }.getOrDefault(emptyList())
         val latest = h.lastOrNull() ?: return WidgetData(0, 0, "Open Storage X-ray", "to take the first snapshot")
         val f = when (val r = Forecast.forecast(h)) {
-            is ForecastResult.FillingUp -> if (r.alreadyFull) "Nearly full" else "Full in ~${(r.fullAt - now) / Units.DAY_MS} days"
-            is ForecastResult.Steady -> "Steady, not filling up"
+            is ForecastResult.FillingUp -> {
+                val d = (r.fullAt - now) / Units.DAY_MS
+                if (r.alreadyFull || d < 1) "Nearly full" else "Full in about $d days"
+            }
+            is ForecastResult.Steady -> if (latest.totalBytes > 0 && latest.usedBytes * 100 / latest.totalBytes >= 85) "Nearly full, steady" else "Steady, not filling up"
             is ForecastResult.NotEnoughData -> "${Units.bytes(latest.freeBytes)} free"
         }
         val labels = runCatching { db.appMeta() }.getOrDefault(emptyMap())

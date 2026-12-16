@@ -74,7 +74,8 @@ object Classifier {
             return FileClass(Category.CHATS, media, chat, kind, sent = sent, hidden = hidden)
         }
 
-        val screenshot = segs.dropLast(1).any { it == "screenshots" || it == "screenshot" } ||
+        // A document someone filed in a "Screenshots" folder isn't a screenshot: only pictures and screen recordings are.
+        val screenshot = (segs.dropLast(1).any { it == "screenshots" || it == "screenshot" } && (media == MediaType.IMAGE || media == MediaType.VIDEO)) ||
             (media == MediaType.IMAGE && (name.startsWith("screenshot_") || name.startsWith("screenshot-")))
         val camera = !screenshot && (lower.startsWith("dcim/camera/") || lower.startsWith("dcim/100andro/") ||
             (lower.startsWith("dcim/") && (name.startsWith("img_") || name.startsWith("vid_") || name.startsWith("pxl_"))))

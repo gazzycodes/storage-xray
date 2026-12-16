@@ -129,10 +129,14 @@ object Growth {
     fun jumps(history: List<Snapshot>, minBytes: Long = Units.GB): List<Pair<Long, Change>> {
         val s = history.sortedBy { it.time }
         val out = mutableListOf<Pair<Long, Change>>()
-        for (i in 1 until s.size) {
-            for (c in appChanges(s[i - 1], s[i])) if (!c.isNew && c.delta >= minBytes) out += s[i].time to c
-            for (c in explainFolders(folderChanges(s[i - 1], s[i]))) if (c.delta >= minBytes) out += s[i].time to c
-        }
+        // Folder walks run less often than snapshots, and app sizes need usage access, so each kind is
+        // compared only between snapshots that actually have it.
+        val withApps = s.filter { it.apps.isNotEmpty() }
+        for (i in 1 until withApps.size)
+            for (c in appChanges(withApps[i - 1], withApps[i])) if (!c.isNew && !c.isGone && c.delta >= minBytes) out += withApps[i].time to c
+        val withFolders = s.filter { it.folders.isNotEmpty() }
+        for (i in 1 until withFolders.size)
+            for (c in explainFolders(folderChanges(withFolders[i - 1], withFolders[i]))) if (c.delta >= minBytes) out += withFolders[i].time to c
         return out.sortedByDescending { it.first }
     }
 

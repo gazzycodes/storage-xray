@@ -94,7 +94,7 @@ fun AppDetailScreen(vm: XrayViewModel, nav: Nav, pkg: String) {
             if (s != null) {
                 StackBar(listOf(s.appBytes to X.Violet, (s.dataBytes - s.cacheBytes).coerceAtLeast(0) to X.Cyan, s.cacheBytes to X.Amber), height = 12.dp)
                 Spacer(Modifier.height(10.dp))
-                Part("App", s.appBytes, X.Violet, "The program itself. Only shrinks if you uninstall updates.")
+                Part("App", s.appBytes, X.Violet, "The program itself, plus any game data it downloaded (obb). Shrinks only if you uninstall updates or the app removes that data.")
                 Part("Data", (s.dataBytes - s.cacheBytes).coerceAtLeast(0), X.Cyan,
                     tip?.cacheInData?.let { "Includes its $it: $label keeps it here, so Android can't count it as cache." }
                         ?: "Downloads, offline files, chats, its Android/media folder, and any cache it keeps here.") { lesson = Lessons.DATA.id }

@@ -6,21 +6,24 @@ data class Leftover(val path: String, val pkg: String, val bytes: Long)
 object Ghosts {
     private val PKG = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+){1,}$")
 
-    /** Folders in the storage root that known apps create, by package. */
-    val KNOWN_ROOT_FOLDERS = mapOf(
-        "Telegram" to "org.telegram.messenger",
-        "WhatsApp" to "com.whatsapp",
-        "WhatsApp Business" to "com.whatsapp.w4b",
-        "Snapseed" to "com.niksoftware.snapseed",
-        "VidMate" to "com.nemo.vidmate",
-        "SHAREit" to "com.lenovo.anyshare.gps",
-        "Xender" to "cn.xender",
-        "TikTok" to "com.zhiliaoapp.musically",
-        "PicsArt" to "com.picsart.studio",
-        "InShot" to "com.camerasideas.instashot",
-        "CapCut" to "com.lemon.lvoverseas",
-        "Truecaller" to "com.truecaller",
-        "MX Player" to "com.mxtech.videoplayer.ad",
+    /**
+     * Folders in the storage root that known apps create, with every package known to use each one
+     * (forks and paid editions included). It is a leftover only when none of them is installed.
+     */
+    val KNOWN_ROOT_FOLDERS: Map<String, List<String>> = mapOf(
+        "Telegram" to listOf("org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram", "org.telegram.plus", "tw.nekomimi.nekogram"),
+        "WhatsApp" to listOf("com.whatsapp"),
+        "WhatsApp Business" to listOf("com.whatsapp.w4b"),
+        "Snapseed" to listOf("com.niksoftware.snapseed"),
+        "VidMate" to listOf("com.nemo.vidmate"),
+        "SHAREit" to listOf("com.lenovo.anyshare.gps", "shareit.lite"),
+        "Xender" to listOf("cn.xender"),
+        "TikTok" to listOf("com.zhiliaoapp.musically", "com.ss.android.ugc.trill"),
+        "PicsArt" to listOf("com.picsart.studio"),
+        "InShot" to listOf("com.camerasideas.instashot"),
+        "CapCut" to listOf("com.lemon.lvoverseas"),
+        "Truecaller" to listOf("com.truecaller"),
+        "MX Player" to listOf("com.mxtech.videoplayer.ad", "com.mxtech.videoplayer.pro"),
     )
 
     fun looksLikePackage(name: String): Boolean = PKG.matches(name) && !name.startsWith(".")
@@ -36,12 +39,12 @@ object Ghosts {
             val name = path.trimEnd('/').substringAfterLast('/')
             val parent = path.trimEnd('/').substringBeforeLast('/').substringAfterLast('/')
             val grand = path.trimEnd('/').substringBeforeLast('/').substringBeforeLast('/').substringAfterLast('/')
-            val pkg = when {
-                grand.equals("Android", true) && parent in setOf("data", "media", "obb") && looksLikePackage(name) -> name
+            val pkgs = when {
+                grand.equals("Android", true) && parent in setOf("data", "media", "obb") && looksLikePackage(name) -> listOf(name)
                 else -> KNOWN_ROOT_FOLDERS[name]?.takeIf { isRootFolder(path) }
             } ?: continue
-            if (pkg.startsWith(ownPackagePrefix)) continue
-            if (!isInstalled(pkg)) out += Leftover(path, pkg, size)
+            if (pkgs.any { it.startsWith(ownPackagePrefix) }) continue
+            if (pkgs.none(isInstalled)) out += Leftover(path, pkgs.first(), size)
         }
         return out.sortedByDescending { it.bytes }
     }

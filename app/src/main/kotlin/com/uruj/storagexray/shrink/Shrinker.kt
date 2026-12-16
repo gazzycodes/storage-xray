@@ -43,12 +43,17 @@ class Shrinker(private val ctx: Context) {
         val src = File(f.path)
         val tmp = File(src.parentFile, ".xray-shrink-${System.nanoTime()}.jpg")
         try {
+            // A motion photo hides its video inside the JPEG; re-encoding would drop it.
+            val xmp = runCatching { ExifInterface(f.path).getAttribute(ExifInterface.TAG_XMP) }.getOrNull().orEmpty()
+            if (xmp.contains("MotionPhoto") || xmp.contains("MicroVideo") || f.path.contains("_MP.", true) || f.path.contains(".MP.", true))
+                return@withContext ShrinkResult(f, null, "Motion photo, kept as it was so its video stays")
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(f.path, bounds)
             var sample = 1
             while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
             val bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
                 ?: return@withContext ShrinkResult(f, null, "Can't read this photo")
+            if (bmp.hasAlpha()) { bmp.recycle(); return@withContext ShrinkResult(f, null, "Has see-through parts, kept as it was") }
             tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, quality, it) }
             bmp.recycle()
             copyExif(f.path, tmp.absolutePath)
@@ -80,7 +85,7 @@ class Shrinker(private val ctx: Context) {
                     val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(src)))
                         .setEffects(Effects(listOf(), listOf(Presentation.createForHeight(height)))).build()
                     transformer.start(item, tmp.absolutePath)
-                    cont.invokeOnCancellation { Handler(Looper.getMainLooper()).post { transformer.cancel() } }
+                    cont.invokeOnCancellation { Handler(Looper.getMainLooper()).post { transformer.cancel(); tmp.delete() } }
                 } catch (e: Throwable) { if (cont.isActive) cont.resume(e.message ?: "Couldn't start") }
             }
         }
@@ -94,10 +99,21 @@ class Shrinker(private val ctx: Context) {
     private fun finish(f: FileEntry, tmp: File): ShrinkResult {
         val newSize = tmp.length()
         if (newSize <= 0 || newSize > f.size * 0.8) { tmp.delete(); return ShrinkResult(f, null, "Already small, kept as it was") }
+        // Never write over another file: a new extension can land on a name that's already taken.
+        var target = if (f.extension == tmp.extension) File(f.path) else File(f.path.substringBeforeLast('.') + "." + tmp.extension)
+        if (target.path != f.path) {
+            var n = 1
+            val stem = target.path.substringBeforeLast('.')
+            while (target.exists()) target = File("$stem (small${if (n > 1) " $n" else ""}).${tmp.extension}").also { n++ }
+        }
         val res = bin.move(listOf(Candidate(f, Safety.CHECK, "Shrink")), "Shrink")
         if (res.moved != 1) { tmp.delete(); return ShrinkResult(f, null, "Couldn't move the original") }
-        val target = if (f.extension == tmp.extension) File(f.path) else File(f.path.substringBeforeLast('.') + "." + tmp.extension)
-        if (!tmp.renameTo(target)) return ShrinkResult(f, null, "Saved, but couldn't rename. The original is in the bin")
+        if (!tmp.renameTo(target)) {
+            // Put the original back so nothing changes.
+            tmp.delete()
+            res.ids.firstOrNull()?.let { id -> bin.items().firstOrNull { it.id == id }?.let { bin.restore(it) } }
+            return ShrinkResult(f, null, "Couldn't save the smaller copy, so the original stays")
+        }
         target.setLastModified(f.modified)
         runCatching { android.media.MediaScannerConnection.scanFile(ctx, arrayOf(target.absolutePath), null, null) }
         return ShrinkResult(f, newSize)

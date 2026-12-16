@@ -544,3 +544,18 @@ class SafetyTest {
         assertFalse(SafetyRules.forBlurry(f, Classifier.classify("DCIM/Camera/a.jpg")).preselected)
     }
 }
+
+class Build7Test {
+    @Test fun telegramForkKeepsItsFolder() {
+        val folders = mapOf("/storage/emulated/0/Telegram" to 300 * MB)
+        assertTrue(Ghosts.find(folders, { it == "tw.nekomimi.nekogram" }).isEmpty())
+        assertEquals(1, Ghosts.find(folders, { false }).size)
+    }
+
+    @Test fun nearlyFullSteadyPhoneIsNotCalledFine() {
+        val h = (0..14).map { Snapshot(it * DAY_MS, 128 * GB, 6 * GB) }
+        val ins = InsightEngine.build(InsightInput(h, emptyMap(), emptyMap(), emptyMap(), 14 * DAY_MS, 0))
+        assertFalse(ins.any { it.title == "Not filling up" })
+        assertTrue(ins.any { it.kind == InsightKind.NEARLY_FULL })
+    }
+}

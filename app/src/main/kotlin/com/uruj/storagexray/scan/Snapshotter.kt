@@ -17,9 +17,12 @@ class Snapshotter(private val ctx: Context) {
     private val db = Db.get(ctx)
     private val prefs = Prefs(ctx)
 
-    /** Folders worth tracking over time: up to 3 levels deep and at least 5 MB, plus each drive's root. */
+    /** Folders worth tracking over time: up to 3 levels deep and at least 5 MB, plus each drive's root,
+     *  plus every folder that has a budget, however deep or small, so its budget can warn. */
     fun trackedFolders(scan: ScanResult): Map<String, Long> {
         val out = HashMap<String, Long>()
+        val budgeted = runCatching { db.budgets().filter { !it.isApp }.map { it.key }.toSet() }.getOrDefault(emptySet())
+        for (p in budgeted) scan.folderSizes[p]?.let { out[p] = it }
         for (v in scan.volumes) {
             for ((path, size) in scan.folderSizes) {
                 if (path != v.root && !path.startsWith(v.root + "/")) continue

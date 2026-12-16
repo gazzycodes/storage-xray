@@ -24,7 +24,7 @@ object Lessons {
         "Since Android 11, each app's private folder in Android/data is hidden from other apps. Sizes still show " +
             "here from Android's own figures. With Shizuku, Storage X-ray can look inside.")
     val SAFE_BIN = Lesson("safe_bin", "How the safe bin works",
-        "Cleaned files are moved to a hidden folder on the same drive for 7 days, then removed. Restore puts them " +
+        "Cleaned files are moved to a hidden folder on the same drive for 7 days (you can change this in Settings), then removed. Restore puts them " +
             "back where they were. Space is only freed when the bin empties.")
     val SYSTEM = Lesson("system", "What \"System\" means",
         "What's left once apps and your files are counted: Android itself, space kept for updates, other users " +

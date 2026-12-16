@@ -91,7 +91,7 @@ object ShareCard {
         for (line in wrap(s.line, foot, w - margin * 2)) { c.drawText(line, w / 2, fy, foot); fy += 48f }
         val note = paint(28f, DIM, mono = true)
         fy += 16f
-        for (line in wrap("Safe bin keeps everything 7 days · Nothing leaves the phone", note, w - margin * 2)) { c.drawText(line, w / 2, fy, note); fy += 40f }
+        for (line in wrap("Everything cleaned waits in a safe bin first · Nothing leaves the phone", note, w - margin * 2)) { c.drawText(line, w / 2, fy, note); fy += 40f }
         return bmp
     }
 

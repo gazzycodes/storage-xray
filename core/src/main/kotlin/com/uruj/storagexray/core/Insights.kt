@@ -65,7 +65,7 @@ object InsightEngine {
         }
         val what = when (main) {
             "cache" -> "Cache is safe to clear, but it often comes back."
-            "app" -> "An update made the app itself bigger."
+            "app" -> "An update, or game data it downloaded, made the app part bigger."
             else -> "Data is what the app saved: downloads, chats, offline files, and any cache it keeps there."
         }
         return "${c.parts()}. $what" to Confidence.MEASURED
@@ -89,6 +89,8 @@ object InsightEngine {
             "Its data dropped by ${Units.bytes(dropped)} and grew back$times $days. That pattern usually means a cache the app keeps in its data. " +
                 "If you deleted downloads or chats on purpose, ignore this.", dropped, Confidence.LIKELY)
     }
+
+    private fun nearlyFull(s: Snapshot) = s.totalBytes > 0 && s.usedBytes * 100 / s.totalBytes >= 85
 
     fun ago(t: Long, now: Long): String = when (val d = ((now - t) / Units.DAY_MS).toInt()) {
         0 -> "today"; 1 -> "yesterday"; else -> "$d days ago"
@@ -126,7 +128,8 @@ object InsightEngine {
                     "Used space grows by about ${Units.bytes(f.perDay)} a day.", if (days < 14) 100 else 60,
                     lessonId = Lessons.FORECAST.id, confidence = if (f.alreadyFull) Confidence.MEASURED else Confidence.ESTIMATE)
             }
-            is ForecastResult.Steady -> if (h.size >= Forecast.MIN_POINTS) out += Insight(InsightKind.FORECAST,
+            // Steady but nearly full is not good news: the nearly-full card below says it instead.
+            is ForecastResult.Steady -> if (h.size >= Forecast.MIN_POINTS && !nearlyFull(latest)) out += Insight(InsightKind.FORECAST,
                 "Not filling up", "Used space has been steady over the last two weeks.", 10, lessonId = Lessons.FORECAST.id)
             is ForecastResult.NotEnoughData -> {}
         }
@@ -204,7 +207,7 @@ object InsightEngine {
 
         // These need only the latest snapshot, so a fresh install has something to show on day one.
         val named = out.mapNotNull { it.pkg }.toMutableSet()
-        if (out.none { it.kind == InsightKind.FORECAST } && latest.totalBytes > 0) {
+        if (out.none { it.kind == InsightKind.FORECAST && it.title != "Not filling up" } && latest.totalBytes > 0) {
             val pct = (latest.usedBytes * 100 / latest.totalBytes).toInt()
             if (pct >= 85) out += Insight(InsightKind.NEARLY_FULL, "Your phone is $pct% full",
                 "Only ${Units.bytes(latest.freeBytes)} is free. Phones slow down and updates fail when space runs low.", 90,
@@ -225,7 +228,7 @@ object InsightEngine {
             }
 
         if (input.binPendingBytes > 0) out += Insight(InsightKind.BIN_PENDING, "${Units.bytes(input.binPendingBytes)} waiting in the safe bin",
-            "It frees as each item reaches 7 days. Empty it any time.", 20, lessonId = Lessons.SAFE_BIN.id)
+            "It frees as each item's time in the bin runs out. Empty it any time.", 20, lessonId = Lessons.SAFE_BIN.id)
         if (input.freedLast30Days >= 500 * Units.MB) out += Insight(InsightKind.CLEANED, "You freed ${Units.bytes(input.freedLast30Days)} this month",
             "Share it, or keep going.", 15)
 

@@ -219,7 +219,7 @@ class XrayViewModel(app: Application) : AndroidViewModel(app) {
                             val eta = if (measured >= 24) (now - photoStart) * (total - done) / measured else null
                             _progress.value = Progress("Checking photos for blur and look-alikes", n, b, Phase.PHOTOS, done, total, eta)
                         },
-                    ).run(scan)
+                    ).run(scan, appData = _overview.value.latest?.apps?.mapValues { (it.value.dataBytes - it.value.cacheBytes).coerceAtLeast(0) } ?: emptyMap())
                     ScanHolder.report = report; _report.value = report
                 }
                 Engine.maintenance(ctx)

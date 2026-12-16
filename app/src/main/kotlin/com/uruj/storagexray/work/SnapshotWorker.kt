@@ -23,6 +23,8 @@ class SnapshotWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
             Engine.maintenance(ctx)
             runCatching { XrayWidget.refresh(ctx) }
             Result.success()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Throwable) {
             Prefs(ctx).lastSnapshotError = (e.message ?: e.toString()).take(200)
             if (runAttemptCount < 2) Result.retry() else Result.failure()

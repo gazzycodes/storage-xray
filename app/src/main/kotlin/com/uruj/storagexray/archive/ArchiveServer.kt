@@ -41,6 +41,8 @@ class ArchiveServer(private val files: List<FileEntry>) {
     private val _state = MutableStateFlow(ArchiveState()); val state: StateFlow<ArchiveState> = _state.asStateFlow()
     private var server: ServerSocket? = null
     private val code = (100000 + SecureRandom().nextInt(900000)).toString()
+    /** Wrong codes so far. After [MAX_WRONG] the server stops, so a 6-digit code can't be guessed by trying them all. */
+    private val wrongTries = java.util.concurrent.atomic.AtomicInteger(0)
     private val token = java.util.UUID.randomUUID().toString().replace("-", "")
     private val done = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var lastRequest = System.currentTimeMillis()
@@ -97,7 +99,13 @@ class ArchiveServer(private val files: List<FileEntry>) {
                 out.write("HTTP/1.1 303 See Other\r\nSet-Cookie: xr=$token; HttpOnly; SameSite=Strict; Path=/\r\nLocation: /\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
                 out.flush(); return
             }
-            val wrong = if (query.containsKey("code")) "<p class=e>That code didn't match.</p>" else ""
+            if (query.containsKey("code")) {
+                if (wrongTries.incrementAndGet() >= MAX_WRONG) {
+                    respond(out, 403, "text/plain", "Too many wrong codes. Sharing stopped on the phone; start it again there.")
+                    stop(); return
+                }
+            }
+            val wrong = if (query.containsKey("code")) "<p class=e>That code didn't match. ${(MAX_WRONG - wrongTries.get()).coerceAtLeast(1)} tries left.</p>" else ""
             return respond(out, 200, "text/html", page("""<h1>Storage X-ray</h1><p>Type the code shown on the phone.</p>$wrong
                 <form><input name=code inputmode=numeric autofocus maxlength=6><button>Open</button></form>"""))
         }
@@ -183,6 +191,8 @@ class ArchiveServer(private val files: List<FileEntry>) {
         .e{color:#f87171}.m{color:#8b93a7}</style></head><body>$body</body></html>"""
 
     companion object {
+        const val MAX_WRONG = 5
+
         fun lanAddress(): InetAddress? = runCatching {
             NetworkInterface.getNetworkInterfaces().toList()
                 .filter { it.isUp && !it.isLoopback }

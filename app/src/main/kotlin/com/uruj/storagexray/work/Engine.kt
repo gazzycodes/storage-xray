@@ -26,6 +26,8 @@ import java.util.TimeZone
 /** Background jobs shared by the periodic worker and the app: snapshot, rules, bin expiry, alerts, digest. */
 object Engine {
     const val WALK_EVERY_MS = 12 * Units.HOUR_MS
+    /** Workers get 10 minutes; leave room for the snapshot, rules and bin after the walk. */
+    const val WALK_LIMIT_MS = 5 * 60_000L
 
     data class RuleRun(val ruleId: Long, val name: String, val count: Int, val bytes: Long, val notifyOnly: Boolean, val binIds: List<Long> = emptyList())
 
@@ -33,10 +35,22 @@ object Engine {
     suspend fun backgroundSnapshot(ctx: Context, now: Long = System.currentTimeMillis()): ScanResult? {
         val prefs = Prefs(ctx)
         val perms = Perms.state(ctx)
+        var walkError: String? = null
+        // The folder walk is the slow part. If it fails or runs long, still save the app sizes:
+        // a missing snapshot hides growth and refills, a missing folder walk only delays folder history.
         val scan = if (perms.allFiles && now - prefs.lastWalkAt >= WALK_EVERY_MS) {
-            FileScanner().scan(Volumes.list(ctx)).also { prefs.lastWalkAt = now; prefs.lastScanAt = now }
+            try {
+                kotlinx.coroutines.withTimeoutOrNull(WALK_LIMIT_MS) { FileScanner().scan(Volumes.list(ctx)) }
+                    ?.also { prefs.lastWalkAt = now; prefs.lastScanAt = now }
+                    ?: null.also { walkError = "Folder walk took too long, so only app sizes were saved" }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                walkError = "Folder walk failed: ${e.message ?: e}".take(200); null
+            }
         } else null
         Snapshotter(ctx).take("background", scan, now)
+        walkError?.let { prefs.lastSnapshotError = it }
         return scan
     }
 
@@ -138,7 +152,7 @@ object Engine {
         if (moved.isNotEmpty()) {
             val bytes = moved.sumOf { it.bytes }
             Notifier.show(ctx, 4001, Notifier.RULES, "Rules moved ${Units.bytes(bytes)} to the safe bin",
-                moved.joinToString("\n") { "${it.name}: ${Units.count(it.count, "file")}" } + "\nYou can restore anything for 7 days.", "bin")
+                moved.joinToString("\n") { "${it.name}: ${Units.count(it.count, "file")}" } + "\nYou can restore anything for ${Prefs(ctx).binKeepDays} days.", "bin")
         }
         if (found.isNotEmpty()) Notifier.show(ctx, 4002, Notifier.RULES, "Your rules found files to look at",
             found.joinToString("\n") { "${it.name}: ${Units.count(it.count, "file")}, ${Units.bytes(it.bytes)}" }, "rules")
