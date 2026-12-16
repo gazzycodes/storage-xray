@@ -52,7 +52,7 @@ private val pages = listOf(
     Page("01 / See it", "See what fills your phone",
         "Storage X-ray takes a snapshot every few hours and remembers. You'll see which app grew, which folder only ever grows, and when your phone will be full."),
     Page("02 / Decide", "Clean without the fear",
-        "Every suggestion says how safe it is and why. Anything you clean goes to a safe bin for 7 days first, so you can always put it back."),
+        "Every suggestion says how safe it is and why. Anything you clean goes to a safe bin first (a week by default), so you can put it back."),
     Page("03 / Allow", "Two permissions, both on-device",
         "Nothing leaves your phone. No account, no cloud, no ads."),
 )
