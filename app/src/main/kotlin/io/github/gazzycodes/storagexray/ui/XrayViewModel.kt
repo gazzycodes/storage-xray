@@ -55,6 +55,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -109,6 +110,13 @@ data class Overview(
 )
 
 /** One-off messages shown as a snackbar. */
+/** What a rule's "Run now" is doing, shown on its card. */
+sealed interface RuleRunState {
+    data object Waiting : RuleRunState
+    data object Running : RuleRunState
+    data class Done(val text: String, val undo: List<Long> = emptyList(), val found: Boolean = false) : RuleRunState
+}
+
 data class Toast(val text: String, val undoBin: List<Long> = emptyList(), val id: Long = System.nanoTime())
 
 class XrayViewModel(app: Application) : AndroidViewModel(app) {
@@ -129,6 +137,8 @@ class XrayViewModel(app: Application) : AndroidViewModel(app) {
     private val _shizuku = MutableStateFlow(ShizukuState.NOT_RUNNING); val shizuku: StateFlow<ShizukuState> = _shizuku.asStateFlow()
     private val _powerLog = MutableStateFlow<List<PowerChange>>(emptyList()); val powerLog: StateFlow<List<PowerChange>> = _powerLog.asStateFlow()
     private val _privateSizes = MutableStateFlow<Map<String, Long>>(emptyMap()); val privateSizes: StateFlow<Map<String, Long>> = _privateSizes.asStateFlow()
+    private val _ruleRuns = MutableStateFlow<Map<Long, RuleRunState>>(emptyMap()); val ruleRuns: StateFlow<Map<Long, RuleRunState>> = _ruleRuns.asStateFlow()
+    private fun setRun(id: Long, s: RuleRunState?) { _ruleRuns.update { if (s == null) it - id else it + (id to s) } }
     private val _toast = MutableStateFlow<Toast?>(null); val toast: StateFlow<Toast?> = _toast.asStateFlow()
     private val _busy = MutableStateFlow(false); val busy: StateFlow<Boolean> = _busy.asStateFlow()
     private val _live = MutableStateFlow<LiveSpace?>(null); val live: StateFlow<LiveSpace?> = _live.asStateFlow()
@@ -321,7 +331,7 @@ class XrayViewModel(app: Application) : AndroidViewModel(app) {
         prefs.presetsSeeded = true
     }
 
-    fun saveRule(r: Rule) = viewModelScope.launch(Dispatchers.IO) { db.saveRule(r); _rules.value = db.rules() }
+    fun saveRule(r: Rule) = viewModelScope.launch(Dispatchers.IO) { db.saveRule(r); _rules.value = db.rules(); if (r.id != 0L) setRun(r.id, null) }
     fun deleteRule(id: Long) = viewModelScope.launch(Dispatchers.IO) { db.deleteRule(id); _rules.value = db.rules() }
 
     /** Counts what a rule would match right now, without moving anything. */
@@ -333,16 +343,46 @@ class XrayViewModel(app: Application) : AndroidViewModel(app) {
         withContext(Dispatchers.Main) { onResult(run?.count ?: 0, run?.bytes ?: 0) }
     }
 
-    fun runRuleNow(id: Long) = viewModelScope.launch(Dispatchers.IO) {
-        val s = _scan.value ?: return@launch say("Scan first, then run the rule")
-        val run = Engine.runRules(ctx, s, onlyId = id).firstOrNull()
-        loadFromDb()
-        say(when {
-            run == null -> "Nothing to do"
-            run.notifyOnly -> "Found ${Units.count(run.count, "file")}, ${Units.bytes(run.bytes)}"
-            else -> "Moved ${Units.count(run.count, "file")} to the safe bin, ${Units.bytes(run.bytes)}"
-        })
+    /**
+     * Runs one rule against the latest file list. If a scan is running it waits for it, so the rule sees
+     * fresh files, and the card says so. The result stays on the card, with Undo for anything moved.
+     */
+    fun runRuleNow(id: Long) {
+        val cur = _ruleRuns.value[id]
+        if (cur == RuleRunState.Waiting || cur == RuleRunState.Running) return
+        setRun(id, if (refreshJob?.isActive == true) RuleRunState.Waiting else RuleRunState.Running)
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!Perms.state(ctx).allFiles) { setRun(id, RuleRunState.Done("Needs All files access to see your files. Turn it on in Settings.")); return@launch }
+            if (refreshJob?.isActive == true) { setRun(id, RuleRunState.Waiting); refreshJob?.join() }
+            if (_scan.value == null) { setRun(id, RuleRunState.Waiting); refresh("rule"); refreshJob?.join() }
+            val s = _scan.value ?: return@launch setRun(id, RuleRunState.Done("Couldn't read your files. Try Scan now on X-ray first."))
+            setRun(id, RuleRunState.Running)
+            val started = System.currentTimeMillis()
+            val run = try { Engine.runRules(ctx, s, onlyId = id).firstOrNull() } catch (e: Throwable) {
+                return@launch setRun(id, RuleRunState.Done("Stopped: ${e.message ?: "unknown error"}"))
+            }
+            // Keep "Running" up long enough to be seen, even when the rule finishes instantly.
+            val spent = System.currentTimeMillis() - started
+            if (spent < 700) kotlinx.coroutines.delay(700 - spent)
+            loadFromDb()
+            setRun(id, when {
+                run == null -> RuleRunState.Done("This rule no longer exists")
+                run.count == 0 -> RuleRunState.Done("Nothing matched just now")
+                run.notifyOnly -> RuleRunState.Done("Found ${Units.count(run.count, "file")}, ${Units.bytes(run.bytes)}. Nothing was moved.", found = true)
+                else -> RuleRunState.Done("Moved ${Units.count(run.count, "file")} to the safe bin, ${Units.bytes(run.bytes)}", run.binIds, found = true)
+            })
+        }
     }
+
+    fun undoRuleRun(id: Long, ids: List<Long>) = viewModelScope.launch(Dispatchers.IO) {
+        val items = db.binItems().filter { it.id in ids }
+        var ok = 0
+        for (i in items) if (bin.restore(i) != null) ok++
+        loadFromDb()
+        setRun(id, RuleRunState.Done("Put back ${Units.count(ok, "file")}"))
+    }
+
+    fun clearRuleRun(id: Long) = setRun(id, null)
 
     fun setBudget(key: String, isApp: Boolean, limit: Long?) = viewModelScope.launch(Dispatchers.IO) {
         db.setBudget(key, isApp, limit); loadFromDb()

@@ -1,6 +1,6 @@
 package io.github.gazzycodes.storagexray.core
 
-enum class InsightKind { FORECAST, GROWER, REFILLER, JUMP, UNUSED_APP, ONLY_GROWS, WEEKDAY, NEW_APP, BIN_PENDING, CLEANED }
+enum class InsightKind { FORECAST, GROWER, REFILLER, JUMP, UNUSED_APP, ONLY_GROWS, WEEKDAY, NEW_APP, BIN_PENDING, CLEANED, BIG_CACHE, BIG_APP, NEARLY_FULL }
 
 /** One card on the X-ray screen. [pkg] or [path] says what to open when tapped. */
 data class Insight(
@@ -99,6 +99,28 @@ object InsightEngine {
             if (wd[top] > 200 * Units.MB && wd[top] > avg * 1.8) out += Insight(InsightKind.WEEKDAY,
                 "Your phone fills up most on ${WEEKDAYS[top]}", "About ${Units.bytes(wd[top])} on a typical ${WEEKDAYS[top].dropLast(1)}.", 30)
         }
+
+        // These need only the latest snapshot, so a fresh install has something to show on day one.
+        val named = out.mapNotNull { it.pkg }.toSet()
+        if (out.none { it.kind == InsightKind.FORECAST } && latest.totalBytes > 0) {
+            val pct = (latest.usedBytes * 100 / latest.totalBytes).toInt()
+            if (pct >= 85) out += Insight(InsightKind.NEARLY_FULL, "Your phone is $pct% full",
+                "Only ${Units.bytes(latest.freeBytes)} is free. Phones slow down and updates fail when space runs low.", 90,
+                lessonId = Lessons.FORECAST.id)
+        }
+        latest.apps.values.filter { it.cacheBytes >= 300 * Units.MB && it.pkg !in named }
+            .sortedByDescending { it.cacheBytes }.take(2).forEachIndexed { i, a ->
+                out += Insight(InsightKind.BIG_CACHE, "${label(a.pkg)} holds ${Units.bytes(a.cacheBytes)} of cache",
+                    "Cache is safe to clear, but it often comes back. I'll tell you if it refills.", 35 - i * 2,
+                    pkg = a.pkg, bytes = a.cacheBytes, lessonId = Lessons.CACHE.id)
+            }
+        latest.apps.values.filter { it.total >= 1024 * Units.MB && it.pkg !in named }
+            .maxByOrNull { it.total }?.let { a ->
+                val share = if (latest.usedBytes > 0) (a.total * 100 / latest.usedBytes).toInt() else 0
+                out += Insight(InsightKind.BIG_APP, "${label(a.pkg)} is your biggest app",
+                    "It takes ${Units.bytes(a.total)}${if (share >= 1) ", about $share% of what you use" else ""}. Mostly its ${if (a.dataBytes >= a.appBytes) "data" else "app"}.", 25,
+                    pkg = a.pkg, bytes = a.total, lessonId = Lessons.DATA.id)
+            }
 
         if (input.binPendingBytes > 0) out += Insight(InsightKind.BIN_PENDING, "${Units.bytes(input.binPendingBytes)} waiting in the safe bin",
             "It frees as each item reaches 7 days. Empty it any time.", 20, lessonId = Lessons.SAFE_BIN.id)

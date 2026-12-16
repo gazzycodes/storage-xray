@@ -155,8 +155,15 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp).clickable { lesson = Lessons.CACHE.id })
             }
         }
-        if (o.insights.isNotEmpty()) {
-            item { SectionHeader("Insights") }
+        item { SectionHeader("Insights") }
+        if (o.insights.isEmpty()) item {
+            Panel {
+                Text(if (o.latest == null) "Insights show up after the first scan." else "Nothing needs your attention right now.",
+                    style = MaterialTheme.typography.titleMedium)
+                Text("I learn how your storage grows from a snapshot each day. Forecasts, apps that refill their cache and folders that only grow appear after a few days.",
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+            }
+        } else {
             items(o.insights.take(6)) { InsightCard(it, onOpen = {
                 // Every card opens something: the app, the folder, the bin, the share card, or the timeline.
                 when {

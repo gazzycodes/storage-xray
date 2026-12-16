@@ -1,5 +1,15 @@
 package io.github.gazzycodes.storagexray.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.draw.clip
+import io.github.gazzycodes.storagexray.ui.RuleRunState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -56,6 +66,8 @@ import java.util.Date
 @Composable
 fun RulesScreen(vm: XrayViewModel, nav: Nav) {
     val rules by vm.rules.collectAsState()
+    val runs by vm.ruleRuns.collectAsState()
+    val scanning by vm.progress.collectAsState()
     var editing by remember { mutableStateOf<Rule?>(null) }
     var deleting by remember { mutableStateOf<Db.RuleRow?>(null) }
     LaunchedEffect(Unit) { vm.reload() }
@@ -90,10 +102,16 @@ fun RulesScreen(vm: XrayViewModel, nav: Nav) {
                     if (row.lastRun > 0) Text("Last ran ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(row.lastRun))}: " +
                         if (row.lastCount == 0) "nothing matched" else "${Units.count(row.lastCount, "file")}, ${Units.bytes(row.lastBytes)}",
                         style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = X.Dim, modifier = Modifier.padding(top = 8.dp))
-                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GhostButton("Run now") { vm.runRuleNow(r.id) }
+                    val run = runs[r.id]
+                    if (run != null) RunStatus(run, onUndo = { ids -> vm.undoRuleRun(r.id, ids) }, onDismiss = { vm.clearRuleRun(r.id) })
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val busy = run == RuleRunState.Waiting || run == RuleRunState.Running
+                        GhostButton(when (run) { RuleRunState.Waiting -> "Waiting…"; RuleRunState.Running -> "Running…"; else -> "Run now" },
+                            color = if (busy) X.Dim else X.Cyan) { if (!busy) vm.runRuleNow(r.id) }
                         GhostButton("Delete", color = X.Dim) { deleting = row }
                     }
+                    if (run == null && scanning != null) Text("A scan is running. Run now will wait for it, so the rule sees fresh files.",
+                        style = MaterialTheme.typography.bodySmall, color = X.Dim, modifier = Modifier.padding(top = 6.dp))
                 }
             }
             item { Spacer(Modifier.height(28.dp)) }
@@ -106,6 +124,32 @@ fun RulesScreen(vm: XrayViewModel, nav: Nav) {
             title = { Text("Delete this rule?") }, text = { Text(row.rule.name.ifBlank { row.rule.target.label }) },
             confirmButton = { TextButton(onClick = { vm.deleteRule(row.rule.id); deleting = null }) { Text("Delete", color = X.Red) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
+    }
+}
+
+@Composable
+private fun RunStatus(run: RuleRunState, onUndo: (List<Long>) -> Unit, onDismiss: () -> Unit) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+    val tint = when (run) {
+        RuleRunState.Waiting -> X.Amber
+        RuleRunState.Running -> X.Cyan
+        is RuleRunState.Done -> if (run.found) X.Green else X.Dim
+    }
+    Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(shape).background(tint.copy(alpha = 0.10f))
+        .border(1.dp, tint.copy(alpha = 0.35f), shape).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (run !is RuleRunState.Done) CircularProgressIndicator(color = tint, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+        else Icon(if (run.found) Icons.Filled.CheckCircle else Icons.Filled.Info, null, tint = tint, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(when (run) {
+            RuleRunState.Waiting -> "Waiting for the scan to finish, then this rule runs"
+            RuleRunState.Running -> "Running this rule now"
+            is RuleRunState.Done -> run.text
+        }, style = MaterialTheme.typography.bodyMedium, color = if (run is RuleRunState.Done && !run.found) X.Dim else X.Text, modifier = Modifier.weight(1f))
+        if (run is RuleRunState.Done) {
+            if (run.undo.isNotEmpty()) TextButton(onClick = { onUndo(run.undo) }) { Text("Undo", color = X.Cyan) }
+            else IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) { Icon(Icons.Filled.Close, "Dismiss", tint = X.Faint, modifier = Modifier.size(16.dp)) }
+        }
     }
 }
 

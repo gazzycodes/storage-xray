@@ -27,7 +27,7 @@ import java.util.TimeZone
 object Engine {
     const val WALK_EVERY_MS = 12 * Units.HOUR_MS
 
-    data class RuleRun(val ruleId: Long, val name: String, val count: Int, val bytes: Long, val notifyOnly: Boolean)
+    data class RuleRun(val ruleId: Long, val name: String, val count: Int, val bytes: Long, val notifyOnly: Boolean, val binIds: List<Long> = emptyList())
 
     /** Takes a snapshot, walking the files too when it's been a while. Returns the scan if one ran. */
     suspend fun backgroundSnapshot(ctx: Context, now: Long = System.currentTimeMillis()): ScanResult? {
@@ -58,7 +58,7 @@ object Engine {
             if (r.action == RuleAction.BIN && hits.isNotEmpty()) {
                 val res = bin.move(hits.map { Candidate(it, Safety.CHECK, r.name) }, r.name, now)
                 db.markRuleRun(r.id, now, res.moved, res.bytes)
-                out += RuleRun(r.id, r.name, res.moved, res.bytes, false)
+                out += RuleRun(r.id, r.name, res.moved, res.bytes, false, res.ids)
             } else {
                 db.markRuleRun(r.id, now, hits.size, bytes)
                 out += RuleRun(r.id, r.name, hits.size, bytes, r.action == RuleAction.NOTIFY)

@@ -355,6 +355,22 @@ class InsightTest {
         assertEquals(ins.sortedByDescending { it.priority }, ins)
     }
 
+    @Test fun freshInstallStillGetsInsights() {
+        val one = Snapshot(0, 128 * GB, 10 * GB, mapOf(
+            "com.spotify.music" to AppSize("com.spotify.music", 100 * MB, 3 * GB, 2 * GB),
+            "small.app" to AppSize("small.app", 50 * MB, 50 * MB, 100 * MB),
+        ))
+        val ins = InsightEngine.build(InsightInput(listOf(one), mapOf("com.spotify.music" to "Spotify"), emptyMap(), emptyMap(), DAY_MS, 0))
+        val kinds = ins.map { it.kind }
+        assertTrue(InsightKind.NEARLY_FULL in kinds)
+        assertTrue(ins.single { it.kind == InsightKind.BIG_CACHE }.title.startsWith("Spotify holds"))
+        assertEquals("com.spotify.music", ins.single { it.kind == InsightKind.BIG_APP }.pkg)
+        // A roomy phone with small apps gets no filler cards.
+        val roomy = InsightEngine.build(InsightInput(listOf(one.copy(freeBytes = 100 * GB, apps = mapOf("small.app" to one.apps["small.app"]!!))),
+            emptyMap(), emptyMap(), emptyMap(), DAY_MS, 0))
+        assertTrue(roomy.isEmpty())
+    }
+
     @Test fun emptyHistoryGivesNothing() {
         assertTrue(InsightEngine.build(InsightInput(emptyList(), emptyMap(), emptyMap(), emptyMap(), 0, 0)).isEmpty())
     }
