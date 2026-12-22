@@ -331,7 +331,7 @@ private fun Tool(icon: ImageVector, title: String, sub: String, modifier: Modifi
             Icon(icon, null, tint = X.Cyan, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.height(6.dp))
-        Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        Text(title, fontSize = if (X.palette.mono) 11.sp else 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         Text(sub, style = MaterialTheme.typography.labelSmall, color = X.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
