@@ -98,10 +98,10 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
         runCatching {
             // The same parts as the ring on this screen, in the colours of the theme that's on.
             val usedB = l?.usedBytes ?: 0L
-            val parts = buildList {
+            val parts = buildList<CardPart> {
                 if (o.appsBytes > 0) add(CardPart("Apps and their data", o.appsBytes, X.Violet.toArgb()))
                 report?.byCategory?.entries?.sortedByDescending { it.value }?.forEach { (c, b) -> if (b > 0) add(CardPart(c.label, b, X.category(c).toArgb())) }
-                val rest = usedB - sumOf { it.bytes }
+                val rest = usedB - sumOf { p: CardPart -> p.bytes }
                 if (rest > 0) add(CardPart("System and other", rest, X.Faint.toArgb()))
             }
             ctx.startActivity(ShareCard.share(ctx, CardStats(o.freedTotal, if (l != null && l.totalBytes > 0) l.usedBytes.toFloat() / l.totalBytes else 0f,
