@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.uruj.storagexray.core.Category
 import com.uruj.storagexray.core.ForecastResult
 import com.uruj.storagexray.core.Growth
@@ -330,7 +331,7 @@ private fun Tool(icon: ImageVector, title: String, sub: String, modifier: Modifi
             Icon(icon, null, tint = X.Cyan, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.height(6.dp))
-        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         Text(sub, style = MaterialTheme.typography.labelSmall, color = X.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

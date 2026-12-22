@@ -97,8 +97,8 @@ fun CleanScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
         item {
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GhostButton("Folders", Modifier.weight(1f)) { nav.go(Screen.Explorer(null)) }
-                GhostButton("Safe bin" + if (o.binBytes > 0) " · ${Units.bytes(o.binBytes)}" else "", Modifier.weight(1.3f)) { nav.go(Screen.Bin) }
+                GhostButton("Folders", Modifier.weight(1.1f)) { nav.go(Screen.Explorer(null)) }
+                GhostButton("Safe bin" + if (o.binBytes > 0) " · ${Units.bytes(o.binBytes)}" else "", Modifier.weight(1.5f)) { nav.go(Screen.Bin) }
                 GhostButton("Rules", Modifier.weight(1f)) { nav.go(Screen.Rules) }
             }
         }
