@@ -32,8 +32,13 @@ object E2E {
     }
 
     fun bytes(f: File, size: Int, seed: Int = 1): File {
-        f.parentFile?.mkdirs()
-        f.writeBytes(Random(seed).nextBytes(size))
+        // On Android 10 a freshly granted storage permission can take a moment to reach the test
+        // process, so the first write may fail; give it a few seconds before calling it a failure.
+        val data = Random(seed).nextBytes(size)
+        repeat(20) { attempt ->
+            f.parentFile?.mkdirs()
+            try { f.writeBytes(data); return f } catch (e: java.io.IOException) { if (attempt == 19) throw e; Thread.sleep(250) }
+        }
         return f
     }
 
