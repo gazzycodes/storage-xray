@@ -52,10 +52,7 @@ class VisualTour {
                 device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, 0.9f)
                 shot("$t-2-insights")
                 device.findObject(By.text("Clean"))?.click(); shot("$t-3-clean")
-                launch("rules")
-                device.wait(Until.findObject(By.text("Run now")), 10_000)?.click()
-                device.wait(Until.findObject(By.text(Pattern.compile("(?i).*(nothing matched|moved|found).*"))), 60_000)
-                shot("$t-4-rules")
+                device.findObject(By.text("Power"))?.click(); device.waitForIdle(); Thread.sleep(400); shot("$t-4-power")
             }
         } finally {
             prefs.theme = "DARK"
