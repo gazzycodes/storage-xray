@@ -84,10 +84,12 @@ sealed interface Screen {
 /** A tiny back stack. Tabs reset the stack; detail screens push onto it. */
 class Nav(start: Screen) {
     var stack by mutableStateOf(listOf(start))
+    /** Which way the last move went, for the screen animation: 1 deeper, -1 back, 0 a tab switch. */
+    var dir = 0; private set
     val top get() = stack.last()
-    fun go(s: Screen) { stack = stack + s }
-    fun tab(s: Screen) { stack = listOf(s) }
-    fun back(): Boolean = if (stack.size > 1) { stack = stack.dropLast(1); true } else if (top != Screen.Home) { stack = listOf(Screen.Home); true } else false
+    fun go(s: Screen) { dir = 1; stack = stack + s }
+    fun tab(s: Screen) { dir = 0; stack = listOf(s) }
+    fun back(): Boolean = if (stack.size > 1) { dir = -1; stack = stack.dropLast(1); true } else if (top != Screen.Home) { dir = 0; stack = listOf(Screen.Home); true } else false
 }
 
 /** Opens a file in another app, for a closer look. */
@@ -101,6 +103,17 @@ fun openFile(ctx: android.content.Context, path: String): Boolean = try {
 
 @Composable
 fun XrayRoot(vm: XrayViewModel, route: MutableStateFlow<String>, askRuntime: (String) -> Unit) {
+    val ctx = LocalContext.current
+    // Read on every return to the app, so turning "Remove animations" on or off takes effect at once.
+    var reduce by remember { mutableStateOf(com.uruj.storagexray.ui.theme.Motion.reducedIn(ctx)) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { reduce = com.uruj.storagexray.ui.theme.Motion.reducedIn(ctx); onPauseOrDispose { } }
+    androidx.compose.runtime.CompositionLocalProvider(com.uruj.storagexray.ui.theme.LocalReduceMotion provides reduce) {
+        XrayRootInner(vm, route, askRuntime, reduce)
+    }
+}
+
+@Composable
+private fun XrayRootInner(vm: XrayViewModel, route: MutableStateFlow<String>, askRuntime: (String) -> Unit, reduce: Boolean) {
     var onboarded by remember { mutableStateOf(vm.prefs.onboarded) }
     if (!onboarded) {
         Onboarding(vm, askRuntime) { vm.finishOnboarding(); onboarded = true }
@@ -149,7 +162,17 @@ fun XrayRoot(vm: XrayViewModel, route: MutableStateFlow<String>, askRuntime: (St
         },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).statusBarsPadding().let { if (!isTab) it.navigationBarsPadding() else it }) {
-            AnimatedContent(nav.top, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { s ->
+            AnimatedContent(nav.top, transitionSpec = {
+                // Deeper screens slide in from the right, going back slides them away, tabs cross-fade.
+                if (reduce) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                else when (nav.dir) {
+                    1 -> (androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(240)) { it / 5 } + fadeIn(androidx.compose.animation.core.tween(240))) togetherWith
+                        fadeOut(androidx.compose.animation.core.tween(140))
+                    -1 -> (androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(240)) { -it / 5 } + fadeIn(androidx.compose.animation.core.tween(240))) togetherWith
+                        (androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(200)) { it / 5 } + fadeOut(androidx.compose.animation.core.tween(160)))
+                    else -> fadeIn(androidx.compose.animation.core.tween(200)) togetherWith fadeOut(androidx.compose.animation.core.tween(140))
+                }
+            }, label = "screen") { s ->
                 Column(Modifier.fillMaxSize()) {
                     when (s) {
                         Screen.Home -> HomeScreen(vm, nav, askRuntime)

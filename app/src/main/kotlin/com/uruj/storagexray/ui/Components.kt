@@ -61,7 +61,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uruj.storagexray.core.Point
 import com.uruj.storagexray.core.Safety
+import com.uruj.storagexray.ui.theme.Motion
 import com.uruj.storagexray.ui.theme.X
+import com.uruj.storagexray.ui.theme.loopingFloat
+import com.uruj.storagexray.ui.theme.motion
+import com.uruj.storagexray.ui.theme.pressable
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.core.graphics.drawable.toBitmap
 import kotlin.math.cos
 import kotlin.math.sin
@@ -74,9 +82,9 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun GlowRing(fraction: Float, scanning: Boolean, modifier: Modifier = Modifier, segments: List<Pair<Float, Color>> = emptyList(), content: @Composable () -> Unit) {
-    val anim by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(900), label = "ring")
-    val t = rememberInfiniteTransition(label = "sweep")
-    val sweep by t.animateFloat(0f, 360f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart), label = "sweep")
+    val anim by animateFloatAsState(fraction.coerceIn(0f, 1f), motion(900), label = "ring")
+    // The sweep loops only while a scan runs; an idle home screen draws no frames.
+    val sweep = if (scanning) loopingFloat(0f, 360f, 1800, still = 0f) else 0f
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
             val d = size.minDimension
@@ -139,8 +147,7 @@ fun GridBackdrop(modifier: Modifier = Modifier) {
 /** A moving highlight for placeholders while something loads. */
 @Composable
 fun shimmer(): Brush {
-    val t = rememberInfiniteTransition(label = "shimmer")
-    val x by t.animateFloat(-400f, 1400f, infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart), label = "x")
+    val x = loopingFloat(-400f, 1400f, 1300, still = -400f)
     return Brush.linearGradient(listOf(X.Panel, X.Panel2, X.Panel), start = Offset(x, 0f), end = Offset(x + 400f, 0f))
 }
 
@@ -185,16 +192,53 @@ fun AppIcon(pkg: String, size: Dp = 40.dp, modifier: Modifier = Modifier) {
 }
 
 /** A panel with a hairline border. */
+/** A panel with a hairline border. One that opens something shows a chevron and reacts to the press. */
 @Composable
-fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, glow: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, glow: Boolean = false, chevron: Boolean = onClick != null,
+          content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(20.dp)
-    Column(
-        modifier.fillMaxWidth().clip(shape).background(X.Panel)
-            .border(1.dp, if (glow) Brush.linearGradient(listOf(X.Cyan.copy(alpha = 0.7f), X.Violet.copy(alpha = 0.4f))) else Brush.linearGradient(listOf(X.Line, X.Line)), shape)
-            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
-            .padding(16.dp),
-        content = content,
-    )
+    val m = modifier.fillMaxWidth().clip(shape).background(X.Panel)
+        .border(1.dp, if (glow) Brush.linearGradient(listOf(X.Cyan.copy(alpha = 0.7f), X.Violet.copy(alpha = 0.4f))) else Brush.linearGradient(listOf(X.Line, X.Line)), shape)
+        .let { if (onClick != null) it.pressable(onClick = onClick) else it }
+        .padding(16.dp)
+    if (chevron) Row(m, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), content = content)
+        Spacer(Modifier.width(8.dp))
+        Chevron()
+    } else Column(m, content = content)
+}
+
+/** A small "learn why" link: an outlined pill with an info mark, so it reads as tappable, not as plain text. */
+@Composable
+fun WhyLink(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(modifier.padding(top = 8.dp).clip(RoundedCornerShape(50)).border(1.dp, X.Cyan.copy(alpha = 0.35f), RoundedCornerShape(50))
+        .pressable(onClick = onClick).padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.Info, null, tint = X.Cyan, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, color = X.Cyan, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The "this opens something" mark at the end of a row or card. */
+@Composable
+fun Chevron(color: Color = X.Dim, size: Dp = 20.dp) =
+    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = color, modifier = Modifier.size(size))
+
+/**
+ * The row under a shortened list: "Show all 12" or "Show less", with an arrow that turns.
+ * Long lists start short so whatever sits under them stays in reach.
+ */
+@Composable
+fun ShowMore(total: Int, shown: Int, expanded: Boolean, modifier: Modifier = Modifier, noun: String = "", onToggle: () -> Unit) {
+    if (total <= shown && !expanded) return
+    val turn by animateFloatAsState(if (expanded) 180f else 0f, motion(Motion.MEDIUM), label = "turn")
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).pressable(onClick = onToggle).padding(vertical = 10.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        Text(if (expanded) "Show less" else "Show all $total${if (noun.isNotEmpty()) " $noun" else ""}", color = X.Cyan,
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.width(4.dp))
+        Icon(Icons.Filled.KeyboardArrowDown, null, tint = X.Cyan, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn })
+    }
 }
 
 @Composable
@@ -205,8 +249,11 @@ fun Kicker(text: String, modifier: Modifier = Modifier, color: Color = X.Cyan) =
 fun SectionHeader(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Kicker(title, Modifier.weight(1f))
-        if (action != null && onAction != null) Text(action, color = X.Cyan, style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onAction).padding(6.dp))
+        if (action != null && onAction != null) Row(Modifier.clip(RoundedCornerShape(10.dp)).border(1.dp, X.Cyan.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .pressable(onClick = onAction).padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(action, color = X.Cyan, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            Chevron(X.Cyan, 16.dp)
+        }
     }
 }
 
@@ -230,7 +277,8 @@ fun SafetyBadge(s: Safety) {
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     Text(text, color = if (selected) X.Bg else X.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (selected) X.Cyan else X.Panel2).clickable(onClick = onClick)
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (selected) X.Cyan else X.Panel2)
+            .border(1.dp, if (selected) X.Cyan else X.Line, RoundedCornerShape(50)).pressable(role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp))
 }
 
@@ -249,7 +297,7 @@ fun StackBar(parts: List<Pair<Long, Color>>, modifier: Modifier = Modifier, heig
 /** A single proportional bar. */
 @Composable
 fun MeterBar(fraction: Float, color: Color = X.Cyan, modifier: Modifier = Modifier, height: Dp = 4.dp) {
-    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(600), label = "meter")
+    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), motion(600), label = "meter")
     Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(X.Line)) {
         Box(Modifier.fillMaxWidth(f.coerceAtLeast(0.002f)).height(height).clip(RoundedCornerShape(50)).background(color))
     }
@@ -315,15 +363,15 @@ fun EmptyNote(title: String, body: String) {
 fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Box(modifier.clip(RoundedCornerShape(14.dp))
         .background(if (enabled) X.Glow else Brush.linearGradient(listOf(X.Panel2, X.Panel2)))
-        .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
+        .pressable(enabled = enabled, onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
         Text(text, color = if (enabled) X.Bg else X.Faint, fontWeight = FontWeight.Bold, fontSize = 15.sp)
     }
 }
 
 @Composable
 fun GhostButton(text: String, modifier: Modifier = Modifier, color: Color = X.Cyan, onClick: () -> Unit) {
-    Box(modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-        .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.clip(RoundedCornerShape(14.dp)).background(color.copy(alpha = 0.08f)).border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+        .pressable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
         Text(text, color = color, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
     }
 }

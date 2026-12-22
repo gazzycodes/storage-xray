@@ -1,5 +1,7 @@
 package com.uruj.storagexray.ui.screens
 
+import com.uruj.storagexray.ui.theme.pressable
+import com.uruj.storagexray.ui.theme.motion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -96,7 +98,8 @@ fun BinScreen(vm: XrayViewModel, nav: Nav) {
                 }
                 if (items.isEmpty()) item { EmptyNote("The bin is empty", "Things you remove wait here so you can change your mind.") }
                 items(sorted, key = { it.id }) { b ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { picked = if (b.id in picked) picked - b.id else picked + b.id }
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).animateItem(fadeInSpec = motion(), placementSpec = motion(), fadeOutSpec = motion())
+                        .pressable(role = androidx.compose.ui.semantics.Role.Checkbox) { picked = if (b.id in picked) picked - b.id else picked + b.id }
                         .padding(vertical = 6.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(b.id in picked, { picked = if (b.id in picked) picked - b.id else picked + b.id },
                             colors = CheckboxDefaults.colors(checkedColor = X.Cyan, uncheckedColor = X.Faint, checkmarkColor = X.Bg))

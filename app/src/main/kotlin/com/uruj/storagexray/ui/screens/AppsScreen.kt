@@ -1,5 +1,9 @@
 package com.uruj.storagexray.ui.screens
 
+import com.uruj.storagexray.ui.theme.pressable
+import com.uruj.storagexray.ui.Chevron
+import com.uruj.storagexray.ui.theme.motion
+import androidx.compose.foundation.layout.Box
 import com.uruj.storagexray.ui.Dot
 import com.uruj.storagexray.ui.AppIcon
 import androidx.compose.ui.text.font.FontFamily
@@ -88,7 +92,7 @@ fun AppsScreen(vm: XrayViewModel, nav: Nav) {
             Spacer(Modifier.height(6.dp))
             if (!perms.usageAccess) EmptyNote("Sizes need usage access", "Allow it from the X-ray tab to see each app's size, data and cache.")
         }
-        items(shown, key = { it.info.pkg }) { row -> AppListRow(row, max) { nav.go(Screen.App(row.info.pkg)) } }
+        items(shown, key = { it.info.pkg }) { row -> Box(Modifier.animateItem(fadeInSpec = motion(), placementSpec = motion(), fadeOutSpec = motion())) { AppListRow(row, max) { nav.go(Screen.App(row.info.pkg)) } } }
         item { Spacer(Modifier.height(24.dp)) }
     }
 }
@@ -96,7 +100,7 @@ fun AppsScreen(vm: XrayViewModel, nav: Nav) {
 @Composable
 private fun AppListRow(r: AppRow, max: Long, onClick: () -> Unit) {
     val s = r.size
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 9.dp, horizontal = 2.dp),
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).pressable(onClick = onClick).padding(vertical = 9.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically) {
         AppIcon(r.info.pkg, 42.dp, Modifier.alpha(if (r.info.enabled) 1f else 0.4f))
         Spacer(Modifier.width(12.dp))
@@ -117,6 +121,7 @@ private fun AppListRow(r: AppRow, max: Long, onClick: () -> Unit) {
                     Text(s?.let { Units.bytes(it.total) } ?: "--", fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
                     if (r.weekDelta != 0L) Text(Units.delta(r.weekDelta), color = if (r.weekDelta > 0) X.Amber else X.Green, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                 }
+                Chevron(size = 18.dp)
             }
             if (s != null) {
                 Spacer(Modifier.height(6.dp))

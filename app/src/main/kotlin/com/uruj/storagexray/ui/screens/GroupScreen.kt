@@ -1,5 +1,7 @@
 package com.uruj.storagexray.ui.screens
 
+import com.uruj.storagexray.ui.theme.pressable
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -183,13 +185,16 @@ fun GroupScreen(vm: XrayViewModel, nav: Nav, kind: FinderKind) {
 
 @Composable
 private fun CandidateRow(c: Candidate, shown: String, checked: Boolean, onToggle: () -> Unit, onOpen: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onToggle).padding(vertical = 6.dp, horizontal = 4.dp),
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).pressable(role = androidx.compose.ui.semantics.Role.Checkbox, onClick = onToggle).padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked, { onToggle() }, colors = CheckboxDefaults.colors(checkedColor = X.Cyan, uncheckedColor = X.Faint, checkmarkColor = X.Bg))
-        Box(Modifier.clickable(onClick = onOpen)) {
+        // The picture opens the file; the corner mark says so.
+        Box(Modifier.clip(RoundedCornerShape(12.dp)).pressable(onClick = onOpen)) {
             if (c.isFolder) Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(X.Panel2), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.Folder, null, tint = X.Dim)
             } else Thumb(c.file.path)
+            Box(Modifier.align(Alignment.BottomEnd).padding(3.dp).size(18.dp).clip(RoundedCornerShape(6.dp)).background(X.Bg.copy(alpha = 0.75f)),
+                contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Filled.OpenInNew, "Open", tint = X.Cyan, modifier = Modifier.size(12.dp)) }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

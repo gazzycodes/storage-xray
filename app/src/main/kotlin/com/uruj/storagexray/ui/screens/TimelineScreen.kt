@@ -1,5 +1,9 @@
 package com.uruj.storagexray.ui.screens
 
+import com.uruj.storagexray.ui.theme.pressable
+import com.uruj.storagexray.ui.Chevron
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -75,7 +79,7 @@ fun TimelineScreen(vm: XrayViewModel, nav: Nav) {
                 item(key = "d$day") { Kicker(day, Modifier.padding(top = 14.dp, bottom = 6.dp), color = X.Dim) }
                 items(entries.size) { i ->
                     val r = entries[i]
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).let { m -> if (r.pkg != null) m.clickable { nav.go(Screen.App(r.pkg)) } else m },
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).let { m -> if (r.pkg != null) m.pressable { nav.go(Screen.App(r.pkg)) } else m }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Dot(r.color)
                         Spacer(Modifier.width(12.dp))
@@ -84,6 +88,7 @@ fun TimelineScreen(vm: XrayViewModel, nav: Nav) {
                             if (r.detail.isNotBlank()) Text(r.detail, style = MaterialTheme.typography.bodySmall)
                         }
                         Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(r.time)), style = MaterialTheme.typography.labelSmall, color = X.Faint)
+                        if (r.pkg != null) Chevron(size = 18.dp)
                     }
                 }
             }

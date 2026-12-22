@@ -1,5 +1,10 @@
 package com.uruj.storagexray.ui.screens
 
+import com.uruj.storagexray.ui.theme.pressable
+import com.uruj.storagexray.ui.Chevron
+import com.uruj.storagexray.ui.WhyLink
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.uruj.storagexray.ui.AppIcon
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.width
@@ -144,7 +149,7 @@ fun AppDetailScreen(vm: XrayViewModel, nav: Nav, pkg: String) {
                         Text("Seen: dropped ${refill.events.size} ${if (refill.events.size == 1) "time" else "times"}, came back ${refill.refills}. " +
                             "Watching ${if (refill.bucket == com.uruj.storagexray.core.RefillBucket.DATA) "its data" else "its cache"} in the daily snapshots.",
                             style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-                        Text("Why does this happen?", color = X.Cyan, modifier = Modifier.padding(top = 6.dp).clickable { lesson = Lessons.REFILL.id }, style = MaterialTheme.typography.bodySmall)
+                        WhyLink("Why does this happen?") { lesson = Lessons.REFILL.id }
                     }
                     RefillVerdict.CLEARING_HELPS -> Text(if (refill.bucket == com.uruj.storagexray.core.RefillBucket.DATA) "Its data dropped and stayed down for a week, so whatever was removed didn't come back."
                         else "Its cache was cleared and stayed small for a week, so clearing helped.", style = MaterialTheme.typography.bodyMedium)
@@ -226,12 +231,14 @@ fun AppDetailScreen(vm: XrayViewModel, nav: Nav, pkg: String) {
 
 @Composable
 private fun Part(name: String, bytes: Long, color: Color, body: String, onClick: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(vertical = 5.dp)) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).let { if (onClick != null) it.pressable(onClick = onClick) else it }.padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Kicker(name, color = color)
             Text(body, style = MaterialTheme.typography.bodySmall)
         }
         Text(Units.bytes(bytes), fontWeight = FontWeight.SemiBold)
+        if (onClick != null) Chevron(size = 18.dp)
     }
 }
 

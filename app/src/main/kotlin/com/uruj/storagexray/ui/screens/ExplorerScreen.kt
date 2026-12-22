@@ -1,5 +1,9 @@
 package com.uruj.storagexray.ui.screens
 
+import com.uruj.storagexray.ui.theme.pressable
+import com.uruj.storagexray.ui.Chevron
+import com.uruj.storagexray.ui.theme.motion
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -125,9 +129,20 @@ fun ExplorerScreen(vm: XrayViewModel, nav: Nav, path: String?) {
                         Spacer(Modifier.height(10.dp))
                     }
                 }
+                closed.forEach { c ->
+                    item(key = "closed$c") {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Lock, null, tint = X.Faint, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text("${c.substringAfterLast('/')}: Android keeps this folder closed to other apps. Its size is counted under each app in the Apps tab, and Shizuku mode can read it.",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
                 items(entries, key = { it.path }) { e ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                        .clickable { if (e.folder) nav.go(Screen.Explorer(e.path)) else open(e.path) }.padding(vertical = 6.dp, horizontal = 4.dp),
+                        .animateItem(fadeInSpec = motion(), placementSpec = motion(), fadeOutSpec = motion())
+                        .pressable { if (e.folder) nav.go(Screen.Explorer(e.path)) else open(e.path) }.padding(vertical = 6.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         if (path != null) Checkbox(e.path in picked, { picked = if (e.path in picked) picked - e.path else picked + e.path },
                             colors = CheckboxDefaults.colors(checkedColor = X.Cyan, uncheckedColor = X.Faint, checkmarkColor = X.Bg))
@@ -145,16 +160,7 @@ fun ExplorerScreen(vm: XrayViewModel, nav: Nav, path: String?) {
                         }
                         Spacer(Modifier.width(10.dp))
                         Text(Units.bytes(e.size), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                closed.forEach { c ->
-                    item(key = "closed$c") {
-                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Lock, null, tint = X.Faint, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Text("${c.substringAfterLast('/')}: Android keeps this folder closed to other apps. Its size is counted under each app in the Apps tab, and Shizuku mode can read it.",
-                                style = MaterialTheme.typography.bodySmall)
-                        }
+                        if (e.folder) Chevron(size = 18.dp) else Icon(Icons.AutoMirrored.Filled.OpenInNew, "Open", tint = X.Dim, modifier = Modifier.padding(start = 4.dp).size(16.dp))
                     }
                 }
                 if (entries.isEmpty() && closed.isEmpty()) item { EmptyNote("Empty", "Nothing in this folder.") }

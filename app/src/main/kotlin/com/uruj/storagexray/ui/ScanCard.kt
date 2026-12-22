@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uruj.storagexray.core.Units
 import com.uruj.storagexray.ui.theme.X
+import com.uruj.storagexray.ui.theme.pressable
 
 /**
  * What a refresh is doing right now: the four stages as a stepper, a live line, running counts and,
@@ -45,15 +46,14 @@ import com.uruj.storagexray.ui.theme.X
  */
 @Composable
 fun ScanCard(p: Progress, onStop: () -> Unit, modifier: Modifier = Modifier) {
-    val pulse = rememberInfiniteTransition(label = "pulse")
-    val glow by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "glow")
+    val glow = com.uruj.storagexray.ui.theme.loopingFloat(0.35f, 1f, 700, reverse = true, still = 1f)
     val current = p.phase?.ordinal ?: 0
     Panel(modifier, glow = true) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Kicker("Scanning", Modifier.weight(1f))
             Text("STOP", color = X.Red, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, X.Red.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                    .clickable(onClick = onStop).padding(horizontal = 10.dp, vertical = 5.dp))
+                    .then(Modifier.pressable(onClick = onStop)).padding(horizontal = 10.dp, vertical = 5.dp))
         }
         Spacer(Modifier.height(14.dp))
         // Stepper.
@@ -121,8 +121,7 @@ private fun Stat(label: String, value: String, modifier: Modifier) {
 /** A bar with a light running along it, for stages whose length isn't known. */
 @Composable
 fun IndeterminateBar(modifier: Modifier = Modifier) {
-    val t = rememberInfiniteTransition(label = "bar")
-    val x by t.animateFloat(-0.3f, 1.3f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart), label = "x")
+    val x = com.uruj.storagexray.ui.theme.loopingFloat(-0.3f, 1.3f, 1400, still = 0.35f)
     Canvas(modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(X.Cyan.copy(alpha = 0.12f))) {
         // Two lights half a lap apart, so one is always in view.
         val w = size.width * 0.35f

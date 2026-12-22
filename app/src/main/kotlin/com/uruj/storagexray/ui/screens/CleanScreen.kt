@@ -1,5 +1,6 @@
 package com.uruj.storagexray.ui.screens
 
+import com.uruj.storagexray.ui.theme.motion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -92,11 +93,20 @@ fun CleanScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
                 }
             }
         }
+        // Tools come before the list of finds, so they never sit below a list that grows.
+        item {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GhostButton("Folders", Modifier.weight(1f)) { nav.go(Screen.Explorer(null)) }
+                GhostButton("Safe bin" + if (o.binBytes > 0) " · ${Units.bytes(o.binBytes)}" else "", Modifier.weight(1.3f)) { nav.go(Screen.Bin) }
+                GhostButton("Rules", Modifier.weight(1f)) { nav.go(Screen.Rules) }
+            }
+        }
         if (perms.allFiles && r != null) {
             if (r.groups.isEmpty() && progress == null) item { Spacer(Modifier.height(16.dp)); EmptyNote("All clear", "No copies, leftovers or old downloads right now.") }
             items(r.groups.filter { it.kind != FinderKind.CHAT_MEDIA }, key = { it.kind.name }) { g ->
                 Spacer(Modifier.height(10.dp))
-                Panel(onClick = { nav.go(Screen.Group(g.kind)) }) {
+                Panel(Modifier.animateItem(fadeInSpec = motion(), placementSpec = motion(), fadeOutSpec = motion()), onClick = { nav.go(Screen.Group(g.kind)) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(g.kind.title, style = MaterialTheme.typography.titleMedium)
@@ -141,13 +151,6 @@ fun CleanScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
                 }
             }
             item {
-                SectionHeader("More tools")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GhostButton("Browse folders", Modifier.weight(1f)) { nav.go(Screen.Explorer(null)) }
-                    GhostButton("Safe bin" + if (o.binBytes > 0) " · ${Units.bytes(o.binBytes)}" else "", Modifier.weight(1f)) { nav.go(Screen.Bin) }
-                }
-                Spacer(Modifier.height(8.dp))
-                GhostButton("Auto-clean rules", Modifier.fillMaxWidth()) { nav.go(Screen.Rules) }
                 if (r.photosAnalysed > 0) Text("Checked ${r.photosAnalysed} photos for blur and look-alikes, all on your phone.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
                 Spacer(Modifier.height(28.dp))

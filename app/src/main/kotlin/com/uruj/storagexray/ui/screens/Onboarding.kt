@@ -1,5 +1,6 @@
 package com.uruj.storagexray.ui.screens
 
+import com.uruj.storagexray.ui.theme.pressable
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -132,8 +133,7 @@ fun RestrictedHelp(ctx: android.content.Context) {
         Spacer(Modifier.height(4.dp))
         Text("Android does this for apps installed from a file. Open App info, tap the three dots at the top right, pick Allow restricted settings, then come back and tap Allow again.",
             style = MaterialTheme.typography.bodySmall, color = X.Dim)
-        Text("Open App info", color = X.Cyan, style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable { openAppInfo(ctx) }.padding(vertical = 6.dp))
+        com.uruj.storagexray.ui.GhostButton("Open App info", Modifier.padding(top = 8.dp)) { openAppInfo(ctx) }
     }
 }
 
@@ -146,7 +146,7 @@ fun openAppInfo(ctx: android.content.Context) {
 
 @Composable
 private fun PermRow(title: String, body: String, granted: Boolean, onClick: () -> Unit) {
-    Panel(onClick = if (granted) null else onClick, glow = !granted) {
+    Panel(onClick = if (granted) null else onClick, glow = !granted, chevron = false) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(if (granted) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null, tint = if (granted) X.Green else X.Cyan)
             Spacer(Modifier.width(12.dp))
@@ -154,7 +154,8 @@ private fun PermRow(title: String, body: String, granted: Boolean, onClick: () -
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(body, style = MaterialTheme.typography.bodyMedium)
             }
-            if (!granted) Text("Allow", color = X.Cyan, modifier = Modifier.clickable(onClick = onClick).padding(8.dp))
+            if (!granted) Text("Allow", color = X.Bg, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(X.Cyan).pressable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp))
         }
     }
 }

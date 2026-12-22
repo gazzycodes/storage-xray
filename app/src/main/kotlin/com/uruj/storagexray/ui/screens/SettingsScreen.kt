@@ -1,5 +1,6 @@
 package com.uruj.storagexray.ui.screens
 
+import com.uruj.storagexray.ui.theme.pressable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -106,11 +107,11 @@ fun SettingsScreen(vm: XrayViewModel, nav: Nav) {
                 val pm = ctx.getSystemService(android.os.PowerManager::class.java)
                 val free = pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true
                 Text(if (free) "Battery use: Unrestricted. Background snapshots can run on time."
-                    else "Battery use: Optimized. Android may delay or skip background snapshots. Tap to set it to Unrestricted in App info.",
-                    color = if (free) X.Dim else X.Amber, style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 4.dp).clickable(enabled = !free) {
-                        runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + ctx.packageName))) }
-                    })
+                    else "Battery use: Optimized. Android may delay or skip background snapshots.",
+                    color = if (free) X.Dim else X.Amber, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                if (!free) GhostButton("Set battery to Unrestricted", Modifier.padding(top = 8.dp), color = X.Amber) {
+                    runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + ctx.packageName))) }
+                }
                 if (p.lastSnapshotError.isNotBlank()) Text("Last problem: ${p.lastSnapshotError}", color = X.Amber, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -144,7 +145,7 @@ private fun ThemeTile(m: ThemeMode, selected: Boolean, modifier: Modifier, onCli
     val shape = RoundedCornerShape(16.dp)
     Column(modifier.clip(shape).background(X.Panel)
         .border(if (selected) 2.dp else 1.dp, if (selected) X.Cyan else X.Line, shape)
-        .clickable(onClick = onClick).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        .pressable(role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(10.dp)).background(p.bg).padding(7.dp)) {
             Box(Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(6.dp)).background(p.panel).border(1.dp, p.line, RoundedCornerShape(6.dp)))
             Spacer(Modifier.height(6.dp))
@@ -179,6 +180,6 @@ private fun Access(title: String, body: String, granted: Boolean, open: () -> Un
         }
         Spacer(Modifier.width(10.dp))
         if (granted) Text("On", color = X.Green, style = MaterialTheme.typography.labelLarge)
-        else TextButton(onClick = open) { Text("Turn on", color = X.Cyan) }
+        else GhostButton("Turn on") { open() }
     }
 }

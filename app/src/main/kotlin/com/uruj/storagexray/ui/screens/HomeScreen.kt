@@ -66,6 +66,16 @@ import com.uruj.storagexray.ui.SectionHeader
 import com.uruj.storagexray.ui.WeekBars
 import com.uruj.storagexray.ui.XrayViewModel
 import com.uruj.storagexray.ui.theme.X
+import com.uruj.storagexray.ui.theme.motion
+import com.uruj.storagexray.ui.theme.pressable
+import com.uruj.storagexray.ui.Chevron
+import com.uruj.storagexray.ui.ShowMore
+import com.uruj.storagexray.ui.WhyLink
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Box
 import java.text.DateFormat
 import java.util.Date
 import java.util.TimeZone
@@ -78,6 +88,8 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
     val perms by vm.perms.collectAsState()
     val report by vm.report.collectAsState()
     var lesson by remember { mutableStateOf<String?>(null) }
+    var allInsights by remember { mutableStateOf(false) }
+    var allWeek by remember { mutableStateOf(false) }
     val shareCard = {
         val l = o.latest
         runCatching {
@@ -133,16 +145,30 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
             if (p != null) ScanCard(p, onStop = { vm.cancelRefresh() })
             else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { GhostButton("Scan now") { vm.refresh() } }
         }
+        // Tools sit right under the ring, so they never end up below the growing lists.
+        item {
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Tool(Icons.Filled.Delete, "Safe bin", if (o.binBytes > 0) Units.bytes(o.binBytes) else "Empty", Modifier.weight(1f)) { nav.go(Screen.Bin) }
+                Tool(Icons.Filled.Rule, "Rules", "Auto-clean", Modifier.weight(1f)) { nav.go(Screen.Rules) }
+                Tool(Icons.Filled.FolderOpen, "Folders", "Explore", Modifier.weight(1f)) { nav.go(Screen.Explorer(null)) }
+                Tool(Icons.Filled.Share, "Share", if (o.freedTotal > 0) "${Units.bytes(o.freedTotal)} freed" else "Your card", Modifier.weight(1f)) { shareCard() }
+            }
+        }
         if (!perms.usageAccess || !perms.allFiles) item {
             Spacer(Modifier.height(14.dp))
             Panel(glow = true) {
                 Kicker("Partial view", color = X.Amber)
                 Spacer(Modifier.height(6.dp))
-                if (!perms.usageAccess) Text("Allow usage access to see every app's true size and history.", style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.clickable { openUsageAccess(ctx) }.padding(vertical = 4.dp))
+                if (!perms.usageAccess) {
+                    Text("Allow usage access to see every app's true size and history.", style = MaterialTheme.typography.bodyLarge)
+                    GhostButton("Allow usage access", Modifier.padding(top = 6.dp, bottom = 8.dp)) { openUsageAccess(ctx) }
+                }
                 if (!perms.usageAccess && android.os.Build.VERSION.SDK_INT >= 33) RestrictedHelp(ctx)
-                if (!perms.allFiles) Text("Allow all files access to map folders and find duplicates.", style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.clickable { openAllFiles(ctx, askRuntime) }.padding(vertical = 4.dp))
+                if (!perms.allFiles) {
+                    Text("Allow all files access to map folders and find duplicates.", style = MaterialTheme.typography.bodyLarge)
+                    GhostButton("Allow all files access", Modifier.padding(top = 6.dp)) { openAllFiles(ctx, askRuntime) }
+                }
             }
         }
         // Legend.
@@ -161,13 +187,14 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
                     report?.appMediaBytes?.takeIf { it >= Units.MB }?.let { add("${Units.bytes(it)} is app media in Android/media, like WhatsApp's") }
                 }
                 if (notes.isNotEmpty()) Text("Of the apps, ${notes.joinToString(", and ")}. Android counts both inside the apps.",
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp).clickable { lesson = Lessons.CACHE.id })
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                if (notes.isNotEmpty()) WhyLink("What counts as cache") { lesson = Lessons.CACHE.id }
                 report?.otherDriveBytes?.takeIf { it >= Units.MB }?.let {
                     Text("Your SD card holds ${Units.bytes(it)} more. It isn't part of this ring.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
-        item { SectionHeader("Insights") }
+        item { SectionHeader("Insights" + if (o.insights.size > 3) " · ${o.insights.size}" else "") }
         if (o.insights.isEmpty()) item {
             Panel {
                 Text(if (o.latest == null) "Insights show up after the first scan." else "Nothing needs your attention right now.",
@@ -176,7 +203,7 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
             }
         } else {
-            items(o.insights.take(6)) { InsightCard(it, onOpen = {
+            items(o.insights.take(if (allInsights) o.insights.size else 3)) { InsightCard(it, Modifier.animateItem(fadeInSpec = motion(), placementSpec = motion(), fadeOutSpec = motion()), onOpen = {
                 // Every card opens something: the app, the folder, the bin, the share card, or the timeline.
                 when {
                     it.pkg != null -> nav.go(Screen.App(it.pkg!!))
@@ -189,20 +216,28 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
                     else -> nav.go(Screen.Timeline)
                 }
             }, onLesson = { id -> lesson = id }) }
+            if (o.insights.size > 3) item(key = "moreInsights") { ShowMore(o.insights.size, 3, allInsights, noun = "insights") { allInsights = !allInsights } }
         }
         item {
             SectionHeader("Grew this week", "Timeline") { nav.go(Screen.Timeline) }
-            Panel {
+            val apps = o.weekApps.filter { !it.isNew }.take(6)
+            val folders = o.weekFolders.take(4)
+            val rows = apps.size + folders.size
+            // Three rows at first, so the chart and lessons below stay a short scroll away.
+            val appCap = if (allWeek) apps.size else minOf(apps.size, 2)
+            val folderCap = if (allWeek) folders.size else minOf(folders.size, 3 - appCap)
+            Panel(Modifier.animateContentSize(motion())) {
                 if (o.weekApps.isEmpty() && o.weekFolders.isEmpty()) Text("This fills in after a few snapshots. Come back tomorrow.", style = MaterialTheme.typography.bodyMedium)
-                o.weekApps.filter { !it.isNew }.take(6).forEach { c ->
+                apps.take(appCap).forEach { c ->
                     val dataName = com.uruj.storagexray.core.KnownApps.tip(c.key)?.cacheInData?.let { "$it in data" } ?: "data"
                     ChangeRow(vm.label(c.key), if (c.isGone) "uninstalled" else c.parts(dataName), c.delta, pkg = c.key) { nav.go(Screen.App(c.key)) }
                 }
-                o.weekFolders.take(4).forEach { c ->
+                folders.take(folderCap).forEach { c ->
                     val name = FolderNames.name(c.key, vm.labels())
                     ChangeRow(if (c.rest) "Other files in $name" else name,
                         if (c.rest) "not in the folders above" else FolderNames.where(c.key, name), c.delta) { nav.go(Screen.Explorer(c.key)) }
                 }
+                ShowMore(rows, appCap + folderCap, allWeek) { allWeek = !allWeek }
             }
         }
         item {
@@ -211,7 +246,8 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
                 val proj = (o.forecast as? ForecastResult.FillingUp)?.let { f -> Point(minOf(f.fullAt, System.currentTimeMillis() + 60 * Units.DAY_MS), minOf(total, used + f.perDay * ((minOf(f.fullAt, System.currentTimeMillis() + 60 * Units.DAY_MS) - System.currentTimeMillis()) / Units.DAY_MS))) }
                 AreaChart(o.used, limit = total.takeIf { it > 0 }, projectTo = proj)
                 Spacer(Modifier.height(8.dp))
-                Text(forecastLine(o.forecast), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clickable { lesson = Lessons.FORECAST.id })
+                Text(forecastLine(o.forecast), style = MaterialTheme.typography.bodyMedium)
+                WhyLink("How the forecast works") { lesson = Lessons.FORECAST.id }
             }
         }
         if (o.used.size >= 8) item {
@@ -219,18 +255,6 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
             if (wd.any { it > 0 }) {
                 SectionHeader("Which days it grows")
                 Panel { WeekBars(wd) }
-            }
-        }
-        item {
-            SectionHeader("Tools")
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Tool(Icons.Filled.Delete, "Safe bin", if (o.binBytes > 0) Units.bytes(o.binBytes) else "Empty", Modifier.weight(1f)) { nav.go(Screen.Bin) }
-                Tool(Icons.Filled.Rule, "Rules", "Auto-clean", Modifier.weight(1f)) { nav.go(Screen.Rules) }
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Tool(Icons.Filled.FolderOpen, "Explorer", "Every folder", Modifier.weight(1f)) { nav.go(Screen.Explorer(null)) }
-                Tool(Icons.Filled.Share, "Share", if (o.freedTotal > 0) "${Units.bytes(o.freedTotal)} freed" else "Your card", Modifier.weight(1f)) { shareCard() }
             }
         }
         item {
@@ -255,17 +279,18 @@ fun forecastLine(f: ForecastResult): String = when (f) {
 
 @Composable
 private fun LegendRow(label: String, bytes: Long, color: Color, total: Long, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).pressable(onClick = onClick).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Dot(color, 10.dp); Spacer(Modifier.width(10.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         Text(Units.bytes(bytes), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
         if (total > 0) Text("  ${(bytes * 100 / total)}%", style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(44.dp))
+        Chevron(size = 18.dp)
     }
 }
 
 @Composable
 fun ChangeRow(name: String, detail: String, delta: Long, pkg: String? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).pressable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (pkg != null) { com.uruj.storagexray.ui.AppIcon(pkg, 30.dp); Spacer(Modifier.width(12.dp)) }
         else { Icon(Icons.Filled.FolderOpen, null, tint = X.keyed(name), modifier = Modifier.size(22.dp)); Spacer(Modifier.width(12.dp)) }
         Column(Modifier.weight(1f)) {
@@ -273,12 +298,13 @@ fun ChangeRow(name: String, detail: String, delta: Long, pkg: String? = null, on
             Text(detail, style = MaterialTheme.typography.bodySmall)
         }
         Text(Units.delta(delta), color = if (delta > 0) X.Amber else X.Green, fontWeight = FontWeight.SemiBold)
+        Chevron(size = 18.dp)
     }
 }
 
 @Composable
-private fun InsightCard(i: Insight, onOpen: () -> Unit, onLesson: (String) -> Unit) {
-    Panel(Modifier.padding(bottom = 10.dp), onClick = onOpen, glow = i.priority >= 70) {
+private fun InsightCard(i: Insight, modifier: Modifier = Modifier, onOpen: () -> Unit, onLesson: (String) -> Unit) {
+    Panel(modifier.padding(bottom = 10.dp), onClick = onOpen, glow = i.priority >= 70, chevron = false) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(i.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             // Anything that isn't a plain measurement says so, so a guess never reads as a fact.
@@ -291,18 +317,21 @@ private fun InsightCard(i: Insight, onOpen: () -> Unit, onLesson: (String) -> Un
         Spacer(Modifier.height(4.dp))
         Text(i.body, style = MaterialTheme.typography.bodyMedium)
         i.lessonId?.let { id -> Lessons.byId(id)?.let { l ->
-            Text("Why? ${l.title}", color = X.Cyan, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp).clickable { onLesson(id) })
+            WhyLink("Why? ${l.title}") { onLesson(id) }
         } }
     }
 }
 
 @Composable
 private fun Tool(icon: ImageVector, title: String, sub: String, modifier: Modifier, onClick: () -> Unit) {
-    Panel(modifier, onClick = onClick) {
-        Icon(icon, null, tint = X.Cyan, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.height(8.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(sub, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(X.Panel).border(1.dp, X.Cyan.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+        .pressable(onClick = onClick).padding(vertical = 12.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(X.Cyan.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = X.Cyan, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(sub, style = MaterialTheme.typography.labelSmall, color = X.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

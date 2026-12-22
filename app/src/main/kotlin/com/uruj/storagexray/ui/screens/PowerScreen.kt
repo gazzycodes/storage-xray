@@ -1,5 +1,12 @@
 package com.uruj.storagexray.ui.screens
 
+import com.uruj.storagexray.ui.theme.motion
+import com.uruj.storagexray.ui.theme.pressable
+import com.uruj.storagexray.ui.ShowMore
+import com.uruj.storagexray.ui.Chevron
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
@@ -85,6 +92,8 @@ fun PowerScreen(vm: XrayViewModel, nav: Nav) {
     LaunchedEffect(state, mode) { if (state == ShizukuState.READY && mode) vm.loadPrivateSizes() }
     val ready = state == ShizukuState.READY && mode
     val now = System.currentTimeMillis()
+    var allLog by remember { mutableStateOf(false) }
+    var allUnused by remember { mutableStateOf(false) }
     val unused = apps.filter { !it.info.system && it.lastUsed != null && now - it.lastUsed > 30 * Units.DAY_MS && it.info.pkg != ctx.packageName }
         .sortedByDescending { it.size?.total ?: 0 }.take(12)
 
@@ -130,6 +139,14 @@ fun PowerScreen(vm: XrayViewModel, nav: Nav) {
                 }
             }
         }
+        // Undo comes first: it must never be buried under the lists further down.
+        if (log.isNotEmpty()) {
+            item { SectionHeader("Changes you made · undo any") }
+            items(log.take(if (allLog) 30 else 3), key = { "l${it.id}" }) { c ->
+                Box(Modifier.animateItem(fadeInSpec = motion(), placementSpec = motion(), fadeOutSpec = motion())) { LogRow(c) { vm.undoPower(c) } }
+            }
+            if (log.size > 3) item(key = "moreLog") { ShowMore(minOf(log.size, 30), 3, allLog, noun = "changes") { allLog = !allLog } }
+        }
         if (ready) {
             item {
                 SectionHeader("Caches")
@@ -150,12 +167,14 @@ fun PowerScreen(vm: XrayViewModel, nav: Nav) {
                     Spacer(Modifier.height(6.dp))
                     privateSizes.entries.sortedByDescending { it.value }.take(10).forEach { (path, size) ->
                         val pkg = path.substringAfterLast('/')
-                        Row(Modifier.fillMaxWidth().clickable { nav.go(Screen.App(pkg)) }.padding(vertical = 5.dp)) {
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).pressable { nav.go(Screen.App(pkg)) }.padding(vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(vm.label(pkg), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(path.substringBeforeLast('/').substringAfterLast("/Android/").let { "Android/$it" }, style = MaterialTheme.typography.labelSmall, color = X.Faint)
                             }
                             Text(Units.bytes(size), style = MaterialTheme.typography.bodyMedium)
+                            Chevron(size = 18.dp)
                         }
                     }
                 }
@@ -217,12 +236,11 @@ fun PowerScreen(vm: XrayViewModel, nav: Nav) {
                         style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
                 }
-                items(unused, key = { "u" + it.info.pkg }) { a -> UnusedRow(vm, a, now) { msg, act -> confirm = msg to act } }
+                items(unused.take(if (allUnused) unused.size else 3), key = { "u" + it.info.pkg }) { a ->
+                    Box(Modifier.animateItem(fadeInSpec = motion(), placementSpec = motion(), fadeOutSpec = motion())) { UnusedRow(vm, a, now) { msg, act -> confirm = msg to act } }
+                }
+                if (unused.size > 3) item(key = "moreUnused") { ShowMore(unused.size, 3, allUnused, noun = "apps") { allUnused = !allUnused } }
             }
-        }
-        if (log.isNotEmpty()) {
-            item { SectionHeader("Changes you made") }
-            items(log.take(30), key = { "l${it.id}" }) { c -> LogRow(c) { vm.undoPower(c) } }
         }
         item { Spacer(Modifier.height(28.dp)) }
     }
