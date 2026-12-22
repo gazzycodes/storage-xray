@@ -1,5 +1,7 @@
 package com.uruj.storagexray.ui.screens
 
+import androidx.compose.ui.graphics.toArgb
+import com.uruj.storagexray.share.CardPart
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
@@ -94,8 +96,16 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
     val shareCard = {
         val l = o.latest
         runCatching {
+            // The same parts as the ring on this screen, in the colours of the theme that's on.
+            val usedB = l?.usedBytes ?: 0L
+            val parts = buildList {
+                if (o.appsBytes > 0) add(CardPart("Apps and their data", o.appsBytes, X.Violet.toArgb()))
+                report?.byCategory?.entries?.sortedByDescending { it.value }?.forEach { (c, b) -> if (b > 0) add(CardPart(c.label, b, X.category(c).toArgb())) }
+                val rest = usedB - sumOf { it.bytes }
+                if (rest > 0) add(CardPart("System and other", rest, X.Faint.toArgb()))
+            }
             ctx.startActivity(ShareCard.share(ctx, CardStats(o.freedTotal, if (l != null && l.totalBytes > 0) l.usedBytes.toFloat() / l.totalBytes else 0f,
-                l?.freeBytes ?: 0, "Tracking what fills my phone with Storage X-ray")))
+                l?.freeBytes ?: 0, "Tracking what fills my phone with Storage X-ray", usedB, l?.totalBytes ?: 0, parts), X.palette))
         }
         Unit
     }

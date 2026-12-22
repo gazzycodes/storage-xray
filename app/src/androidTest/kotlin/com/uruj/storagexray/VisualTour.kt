@@ -36,9 +36,41 @@ class VisualTour {
         assertTrue("screenshot $name", device.takeScreenshot(File(dir, "$name.png"), 0.45f, 70))
     }
 
+    /**
+     * The share card in each theme, with a very long part name and very large numbers, and the
+     * launcher icon as this phone's launcher masks it, saved next to the screenshots.
+     */
+    private fun shareCardsAndIcon() {
+        val big = 1_234_567_890_123L
+        val stats = com.uruj.storagexray.share.CardStats(
+            freed = 987_654_321_000L, usedFraction = 0.93f, freeBytes = 76_543_210_987L,
+            line = "Tracking what fills my phone with Storage X-ray, a very long line that has to wrap cleanly without being cut",
+            usedBytes = big, totalBytes = 1_311_111_111_110L,
+            parts = listOf(
+                com.uruj.storagexray.share.CardPart("Apps and their data, including every game", 600_000_000_000L, 0xFF8A7DFF.toInt()),
+                com.uruj.storagexray.share.CardPart("Photos and videos", 300_000_000_000L, 0xFF3DF5FF.toInt()),
+                com.uruj.storagexray.share.CardPart("Downloads", 150_000_000_000L, 0xFFFBBF24.toInt()),
+                com.uruj.storagexray.share.CardPart("Music", 100_000_000_000L, 0xFFF472B6.toInt()),
+                com.uruj.storagexray.share.CardPart("Documents", 50_000_000_000L, 0xFF4ADE80.toInt()),
+                com.uruj.storagexray.share.CardPart("System and other", 34_567_890_123L, 0xFF5A6277.toInt()),
+            ))
+        for ((name, pal) in listOf("dark" to com.uruj.storagexray.ui.theme.DarkPalette, "light" to com.uruj.storagexray.ui.theme.LightPalette,
+                "geek" to com.uruj.storagexray.ui.theme.GeekPalette)) {
+            val card = com.uruj.storagexray.share.ShareCard.render(stats, pal)
+            val small = android.graphics.Bitmap.createScaledBitmap(card, 432, 768, true)
+            File(dir, "card-$name.png").outputStream().use { small.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        val icon = E2E.ctx.packageManager.getApplicationIcon(E2E.ctx.packageName)
+        val bmp = android.graphics.Bitmap.createBitmap(288, 288, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        icon.setBounds(0, 0, 288, 288); icon.draw(c)
+        File(dir, "icon-launcher.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     @Test fun everyThemeLooksRight() {
         E2E.grantAccess()
         dir.deleteRecursively(); dir.mkdirs()
+        shareCardsAndIcon()
         val prefs = Prefs(E2E.ctx)
         prefs.onboarded = true
         try {
