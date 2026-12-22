@@ -78,7 +78,7 @@ object ShareCard {
         c.drawText(date, w - margin, 145f, paint(k, 28f, k.dim, align = Paint.Align.RIGHT))
 
         // The dial, drawn like the home ring: lit ticks, then the coloured parts on a track.
-        val cx = w / 2; val cy = 600f; val r = 250f
+        val cx = w / 2; val cy = 660f; val r = 270f
         val used = s.usedFraction.coerceIn(0f, 1f)
         c.drawCircle(cx, cy, r + 90f, Paint().apply { shader = RadialGradient(cx, cy, r + 90f, argb(if (k.light) 0x18 else 0x26, k.cyan), argb(0, k.cyan), Shader.TileMode.CLAMP) })
         val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
@@ -119,8 +119,8 @@ object ShareCard {
         c.drawText(free, cx, cy + 134f, fit(paint(k, 38f, k.cyan, bold = true), free, inner))
 
         // "What's inside": up to four parts, the rest folded into one line, like the home legend.
-        var top = 985f
-        val rows = legendRows(s.parts)
+        var top = 1085f
+        val rows = legendRows(s.parts, k.faint)
         if (rows.isNotEmpty()) {
             val rowH = 66f
             val ph = 92f + rows.size * rowH + 18f
@@ -151,10 +151,11 @@ object ShareCard {
         // Footer: wrapped to the card's width and kept above the bottom edge.
         val foot = paint(k, 32f, k.text)
         val note = paint(k, 24f, k.dim)
-        val footLines = wrap(s.line, foot, w - margin * 2).take(2)
+        val footLines = wrap(s.line, foot, w - margin * 2).take(3)
         val noteLines = wrap("Cleaned files wait in a safe bin first · Nothing leaves the phone", note, w - margin * 2).take(2)
         val need = footLines.size * 44f + 14f + noteLines.size * 34f
-        var fy = top.coerceAtMost(h - 60f - need) + 32f
+        // Sits at the bottom of the card, or just under the tiles if they reach that far.
+        var fy = maxOf(top, h - 80f - need) + 32f
         for (l in footLines) { c.drawText(l, w / 2, fy, foot); fy += 44f }
         fy += 14f
         for (l in noteLines) { c.drawText(l, w / 2, fy, note); fy += 34f }
@@ -162,12 +163,12 @@ object ShareCard {
     }
 
     /** The four largest parts, then everything else in one "Other" row. */
-    internal fun legendRows(parts: List<CardPart>): List<CardPart> {
+    internal fun legendRows(parts: List<CardPart>, otherColor: Int = 0xFF5A6277.toInt()): List<CardPart> {
         val real = parts.filter { it.bytes > 0 && it.color != 0 }
         if (real.size <= 4) return real.sortedByDescending { it.bytes }
         val sorted = real.sortedByDescending { it.bytes }
         val rest = sorted.drop(3)
-        return sorted.take(3) + CardPart("Other", rest.sumOf { it.bytes }, rest.first().color)
+        return sorted.take(3) + CardPart("Other", rest.sumOf { it.bytes }, otherColor)
     }
 
     /** The app's mark: a short dial with a scan sweep and three bars, as on the launcher icon. */
