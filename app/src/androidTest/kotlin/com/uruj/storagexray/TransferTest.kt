@@ -37,11 +37,10 @@ class TransferTest {
     @Before fun setUp() { E2E.grantAccess(); wipe(); prefs.importedTransferId = "" }
     @After fun tearDown() { bin.purge(bin.items().filter { it.originalPath.contains("/XrayE2E/") }); wipe(); prefs.importedTransferId = "" }
 
-    private fun wipe() {
-        E2E.clean(dir, file.parentFile!!)
-        val r = db.raw()
-        for (t in Db.TABLES) r.delete(t, null, null)
-    }
+    private fun wipe() { E2E.clean(dir, file.parentFile!!); clearDb() }
+
+    /** A fresh install's empty database; the transfer file stays. */
+    private fun clearDb() { val r = db.raw(); for (t in Db.TABLES) r.delete(t, null, null) }
 
     private fun counts() = Db.TABLES.associateWith { t -> db.raw().rawQuery("SELECT COUNT(*) FROM $t", null).use { it.moveToFirst(); it.getLong(0) } }
 
@@ -71,7 +70,7 @@ class TransferTest {
         assertEquals(before, m.counts)
         assertEquals(2, m.binItems)
         // A fresh install: nothing recorded, other settings.
-        wipe(); prefs.binKeepDays = 7; prefs.theme = "DARK"
+        clearDb(); prefs.binKeepDays = 7; prefs.theme = "DARK"
         val r = Transfer.import(E2E.ctx, file, now)
         assertTrue("import should succeed: $r", r is Transfer.Result.Done)
         assertEquals(before, counts())
@@ -120,7 +119,7 @@ class TransferTest {
         Transfer.export(E2E.ctx, file, now)
         val fileCounts = counts()
         // The new app recorded a little of its own before the file came in.
-        wipe()
+        clearDb()
         db.insertSnapshot(Snapshot(now + day, 128L shl 30, 30L shl 30, mapOf("com.example.big" to AppSize("com.example.big", 1, 2, 3))), "open")
         val own = bin.move(listOf(cand(E2E.bytes(File(dir, "own.bin"), 10_000, seed = 3))), "Test")
         assertEquals(1, own.moved)
