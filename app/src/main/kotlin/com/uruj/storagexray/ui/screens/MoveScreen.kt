@@ -74,14 +74,14 @@ private fun MoveContents(m: Transfer.Manifest) {
     val c = m.counts
     MoveLine("History", if ((c["snapshots"] ?: 0) == 0L) "none yet" else "${c["snapshots"]} snapshots, ${day(m.firstSnapshot)} to ${day(m.lastSnapshot)}")
     MoveLine("Safe bin", if (m.binItems == 0) "empty" else "${Units.count(m.binItems, "item")}, ${Units.bytes(m.binBytes)}")
-    MoveLine("Rules and budgets", "${c["rules"] ?: 0} rules, ${c["budgets"] ?: 0} budgets")
+    MoveLine("Rules", "${c["rules"] ?: 0} rules, ${c["budgets"] ?: 0} budgets")
     MoveLine("Also", "settings, photo checks, timeline and Power log")
 }
 
 @Composable
 private fun MoveLine(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = X.Dim, modifier = Modifier.width(120.dp))
+        Text(label, style = MaterialTheme.typography.bodySmall, color = X.Dim, modifier = Modifier.width(96.dp))
         Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
     }
 }
@@ -124,7 +124,7 @@ private fun HandOverContent(vm: XrayViewModel, state: MoveState) {
             Spacer(Modifier.height(14.dp))
             Panel(glow = true) {
                 Kicker("Saved", color = X.Green)
-                Text("Next, install the new Storage X-ray and open it. It's on the same release page as this update, and it sits beside this app.",
+                Text("Next, install the new Storage X-ray and open it. It's on the same release page as this update, and it sits beside this one, which is now called Old Storage X-ray.",
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(10.dp))
                 PrimaryButton("Open the release page", Modifier.fillMaxWidth()) { openReleases(ctx) }

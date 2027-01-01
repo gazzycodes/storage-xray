@@ -16,6 +16,8 @@ android {
     defaultConfig {
         applicationId = if (legacy) "com.uruj.storagexray" else "com.urujlabs.storagexray"
         buildConfigField("boolean", "LEGACY", legacy.toString())
+        // The old app's last update is labelled apart, so the two icons and the uninstall prompt are clear.
+        manifestPlaceholders["appLabel"] = if (legacy) "Old Storage X-ray" else "@string/app_name"
         // Android 10 and newer. Android 8 and 9 lack the storage APIs the history relies on
         // in a consistent way, and they are a tiny share of phones now.
         minSdk = 29
