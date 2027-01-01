@@ -70,16 +70,16 @@ private fun stamp(t: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, D
 
 /** What a transfer file holds, in a few lines. */
 @Composable
-private fun Contents(m: Transfer.Manifest) {
+private fun MoveContents(m: Transfer.Manifest) {
     val c = m.counts
-    Line("History", if ((c["snapshots"] ?: 0) == 0L) "none yet" else "${c["snapshots"]} snapshots, ${day(m.firstSnapshot)} to ${day(m.lastSnapshot)}")
-    Line("Safe bin", if (m.binItems == 0) "empty" else "${Units.count(m.binItems, "item")}, ${Units.bytes(m.binBytes)}")
-    Line("Rules and budgets", "${c["rules"] ?: 0} rules, ${c["budgets"] ?: 0} budgets")
-    Line("Also", "settings, photo checks, timeline and Power log")
+    MoveLine("History", if ((c["snapshots"] ?: 0) == 0L) "none yet" else "${c["snapshots"]} snapshots, ${day(m.firstSnapshot)} to ${day(m.lastSnapshot)}")
+    MoveLine("Safe bin", if (m.binItems == 0) "empty" else "${Units.count(m.binItems, "item")}, ${Units.bytes(m.binBytes)}")
+    MoveLine("Rules and budgets", "${c["rules"] ?: 0} rules, ${c["budgets"] ?: 0} budgets")
+    MoveLine("Also", "settings, photo checks, timeline and Power log")
 }
 
 @Composable
-private fun Line(label: String, value: String) {
+private fun MoveLine(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = X.Dim, modifier = Modifier.width(120.dp))
         Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
@@ -87,7 +87,7 @@ private fun Line(label: String, value: String) {
 }
 
 @Composable
-private fun Step(done: Boolean, title: String, body: String? = null, action: (@Composable () -> Unit)? = null) {
+private fun MoveStep(done: Boolean, title: String, body: String? = null, action: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
         Icon(if (done) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null, tint = if (done) X.Green else X.Cyan, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(12.dp))
@@ -124,17 +124,17 @@ private fun HandOverContent(vm: XrayViewModel, state: MoveState) {
             Panel(glow = true) {
                 Kicker("Saved", color = X.Green)
                 Spacer(Modifier.height(6.dp))
-                Contents(state.manifest)
+                MoveContents(state.manifest)
                 Text("The file is in Download, in the Storage X-ray folder. The new app finds it by itself.", style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 8.dp))
             }
             Spacer(Modifier.height(12.dp))
             Panel {
-                Step(true, "Save your data", "Done.")
-                Step(false, "Install the new Storage X-ray", "It's on the same release page, next to this update. It sits beside this app; nothing is replaced.") {
+                MoveStep(true, "Save your data", "Done.")
+                MoveStep(false, "Install the new Storage X-ray", "It's on the same release page, next to this update. It sits beside this app; nothing is replaced.") {
                     PrimaryButton("Open the release page", Modifier.fillMaxWidth()) { openReleases(ctx) }
                 }
-                Step(false, "Open it and tap Bring it over", "It checks that everything arrived, then offers to remove this app.")
+                MoveStep(false, "Open it and tap Bring it over", "It checks that everything arrived, then offers to remove this app.")
             }
             Text("From now on this app stays quiet: no scans, no rules and no emptying the safe bin, so the two apps never touch the same files.",
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
@@ -144,12 +144,12 @@ private fun HandOverContent(vm: XrayViewModel, state: MoveState) {
         else -> {
             Spacer(Modifier.height(14.dp))
             Panel {
-                Step(false, "Save your data", "Everything goes into one file in Download. Nothing is deleted.") {
+                MoveStep(false, "Save your data", "Everything goes into one file in Download. Nothing is deleted.") {
                     val busy = state is MoveState.Working
                     PrimaryButton(if (busy) (state as MoveState.Working).text else "Save my data for the new app", Modifier.fillMaxWidth(), enabled = !busy) { vm.handOver() }
                 }
-                Step(false, "Install the new Storage X-ray", "From the same release page as this update.")
-                Step(false, "Open it and tap Bring it over", "Then it offers to remove this app.")
+                MoveStep(false, "Install the new Storage X-ray", "From the same release page as this update.")
+                MoveStep(false, "Open it and tap Bring it over", "Then it offers to remove this app.")
             }
             if (state is MoveState.Failed) Text(state.reason, color = X.Red, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
         }
@@ -217,11 +217,11 @@ private fun BringInContent(vm: XrayViewModel, nav: Nav, state: MoveState, askRun
         files.isEmpty() -> Panel {
             if (old) {
                 Text("The old Storage X-ray is on this phone but hasn't saved its data yet.", style = MaterialTheme.typography.titleMedium)
-                Step(false, "Install its last update", "From the release page, install the old-app update over the old app.") {
+                MoveStep(false, "Install its last update", "From the release page, install the old-app update over the old app.") {
                     PrimaryButton("Open the release page", Modifier.fillMaxWidth()) { openReleases(ctx) }
                 }
-                Step(false, "Open the old app and tap Save my data for the new app")
-                Step(false, "Come back here", "This screen finds the file by itself.")
+                MoveStep(false, "Open the old app and tap Save my data for the new app")
+                MoveStep(false, "Come back here", "This screen finds the file by itself.")
             } else Text("No transfer files or backups in Download, in the Storage X-ray folder.", style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(4.dp))
             GhostButton("Look again", Modifier.fillMaxWidth()) { vm.checkMove() }
@@ -231,7 +231,7 @@ private fun BringInContent(vm: XrayViewModel, nav: Nav, state: MoveState, askRun
             Panel(Modifier.padding(bottom = 10.dp), glow = fromOld) {
                 Kicker(if (fromOld) "From the old app" else "Backup", color = if (fromOld) X.Amber else X.Cyan)
                 Text("Saved ${stamp(m.createdAt)}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
-                Contents(m)
+                MoveContents(m)
                 Spacer(Modifier.height(10.dp))
                 if (fromOld) PrimaryButton(if (busy) "Bringing it over…" else "Bring it over", Modifier.fillMaxWidth(), enabled = !busy) { confirm = f }
                 else GhostButton(if (busy) "Working…" else "Bring this backup in", Modifier.fillMaxWidth()) { if (!busy) confirm = f }
@@ -263,17 +263,17 @@ private fun MoveDone(vm: XrayViewModel, nav: Nav, r: Transfer.Result.Done, old: 
     Panel(glow = true) {
         Kicker("Everything came over", color = X.Green)
         Spacer(Modifier.height(6.dp))
-        Contents(r.manifest)
+        MoveContents(r.manifest)
         Text("Checked: every table arrived with the same number of rows as the file lists.", style = MaterialTheme.typography.bodySmall, color = X.Dim,
             modifier = Modifier.padding(top = 8.dp))
     }
     SectionHeader("Still to do")
     Panel {
-        if (fromOld) Step(!old, if (old) "Remove the old app" else "Old app removed",
+        if (fromOld) MoveStep(!old, if (old) "Remove the old app" else "Old app removed",
             if (old) "Android asks you to confirm. Your files and the safe bin stay; only the old app goes." else "Its transfer file in Download is removed by itself.") {
             if (old) PrimaryButton("Remove the old app", Modifier.fillMaxWidth()) { askToRemove(ctx, Transfer.OLD_PACKAGE) }
         }
-        Step(false, "Add the widget again", "Widgets belong to each app, so the old one went with the old app.") {
+        MoveStep(false, "Add the widget again", "Widgets belong to each app, so the old one went with the old app.") {
             GhostButton("Add the widget", Modifier.fillMaxWidth()) {
                 val ok = runCatching {
                     val mgr = android.appwidget.AppWidgetManager.getInstance(ctx)
@@ -283,7 +283,7 @@ private fun MoveDone(vm: XrayViewModel, nav: Nav, r: Transfer.Result.Done, old: 
                 if (!ok) vm.say("Long-press your home screen, tap Widgets, then pick Storage X-ray")
             }
         }
-        Step(false, "Shizuku mode, if you used it", "Shizuku allows each app on its own, so turn it on again in Power.") {
+        MoveStep(false, "Shizuku mode, if you used it", "Shizuku allows each app on its own, so turn it on again in Power.") {
             GhostButton("Open Power", Modifier.fillMaxWidth()) { vm.resetMove(); nav.tab(Screen.Power) }
         }
     }
