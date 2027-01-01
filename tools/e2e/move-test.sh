@@ -70,7 +70,7 @@ adb exec-in "run-as $OLD sh -c 'cat > databases/xray.db'" < $W/old.db
 adb shell "run-as $OLD rm -f databases/xray.db-wal databases/xray.db-shm"
 python3 tools/e2e/counts.py $W/old.db > $W/before.json
 echo "before: $(cat $W/before.json | head -c 400)"
-check "build 9 holds the seeded history" "python3 -c \"import json;d=json.load(open('$W/before.json'));exit(0 if d['snapshots']>=240 and d['_active_bin']==4 else 1)\""
+check "build 9 holds the seeded history" "python3 -c \"import json;d=json.load(open('$W/before.json'));exit(0 if d['snapshots']>=140 and d['_active_bin']==4 else 1)\""
 
 echo "== 2. The old app's last update installs over build 9"
 out=$(adb install -r apks/legacy.apk 2>&1); echo "$out" | tail -1

@@ -120,26 +120,25 @@ private fun HandOverContent(vm: XrayViewModel, state: MoveState) {
         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
     when (state) {
         is MoveState.Saved -> {
+            // The next step and Done come first, so they're in view without scrolling.
             Spacer(Modifier.height(14.dp))
             Panel(glow = true) {
                 Kicker("Saved", color = X.Green)
-                Spacer(Modifier.height(6.dp))
-                MoveContents(state.manifest)
-                Text("The file is in Download, in the Storage X-ray folder. The new app finds it by itself.", style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 8.dp))
+                Text("Next, install the new Storage X-ray and open it. It's on the same release page as this update, and it sits beside this app.",
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+                Spacer(Modifier.height(10.dp))
+                PrimaryButton("Open the release page", Modifier.fillMaxWidth()) { openReleases(ctx) }
+                Spacer(Modifier.height(8.dp))
+                GhostButton("Done", Modifier.fillMaxWidth()) { vm.finishHandOver() }
             }
-            Spacer(Modifier.height(12.dp))
+            SectionHeader("What was saved")
             Panel {
-                MoveStep(true, "Save your data", "Done.")
-                MoveStep(false, "Install the new Storage X-ray", "It's on the same release page, next to this update. It sits beside this app; nothing is replaced.") {
-                    PrimaryButton("Open the release page", Modifier.fillMaxWidth()) { openReleases(ctx) }
-                }
-                MoveStep(false, "Open it and tap Bring it over", "It checks that everything arrived, then offers to remove this app.")
+                MoveContents(state.manifest)
+                Text("The file is in Download, in the Storage X-ray folder. The new app finds it by itself, checks every part as it comes in, then offers to remove this app.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
             }
             Text("From now on this app stays quiet: no scans, no rules and no emptying the safe bin, so the two apps never touch the same files.",
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
-            Spacer(Modifier.height(10.dp))
-            GhostButton("Done", Modifier.fillMaxWidth()) { vm.finishHandOver() }
         }
         else -> {
             Spacer(Modifier.height(14.dp))

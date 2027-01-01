@@ -15,8 +15,10 @@ folders = ["/storage/emulated/0", "/storage/emulated/0/DCIM", "/storage/emulated
            "/storage/emulated/0/Pictures", "/storage/emulated/0/Movies", "/storage/emulated/0/Music", "/storage/emulated/0/Android/media/com.whatsapp"] + \
           [f"/storage/emulated/0/Folder{i}" for i in range(12)]
 first = now - 60 * D
-for k in range(240):                    # every 6 hours for 60 days, all older than build 9's own snapshot
-    t = first + k * 6 * H
+# The app keeps one snapshot a day once they are 30 days old, so seed it the way it stores them:
+# daily from 60 to 31 days ago, then every 6 hours. All are older than build 9's own first snapshot.
+times = [now - d * D for d in range(60, 30, -1)] + [now - 29 * D + k * 6 * H for k in range(29 * 4 - 1)]
+for k, t in enumerate(times):
     free = 20 * 2**30 - k * 30 * 2**20
     cur = c.execute("INSERT INTO snapshots(time,total,free,reason) VALUES(?,?,?,?)", (t, 64 * 2**30, free, "background"))
     sid = cur.lastrowid
@@ -38,8 +40,7 @@ c.execute("INSERT OR REPLACE INTO budgets VALUES(?,?,?,?,?)", ("com.spotify.musi
 c.execute("INSERT OR REPLACE INTO budgets VALUES(?,?,?,?,?)", ("/storage/emulated/0/DCIM", 0, 8 * 2**30, now - 2 * D, 1))
 for i in range(3):
     c.execute("INSERT INTO powerlog(time,kind,target,description,undo,undone) VALUES(?,?,?,?,?,?)", (now - i * D, "freeze", apps[i], f"Froze App {i}", "unfreeze", i % 2))
-for i in range(50):
-    c.execute("INSERT OR IGNORE INTO photo_prints VALUES(?,?,?,?,?,?)", (f"/storage/emulated/0/DCIM/Camera/IMG_{i:04d}.jpg", 3 * 2**20, first + i * D, r.getrandbits(62), r.random() * 300, 1))
+# Photo checks are left to the app's own scan, which forgets checks for photos that aren't there.
 items = [("holiday.mp4", 300_000), ("old-scan.pdf", 80_000), ("WhatsApp Video 2026.mp4", 250_000), ("screenshot_1.png", 40_000)]
 out = []
 for n, (name, size) in enumerate(items):
