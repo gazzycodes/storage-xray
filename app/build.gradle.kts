@@ -21,7 +21,7 @@ android {
         minSdk = 29
         targetSdk = 35
         // Cloud builds number themselves, so the phone sees each one as a newer version.
-        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        val build = (System.getenv("XRAY_VERSION_CODE") ?: System.getenv("GITHUB_RUN_NUMBER"))?.toIntOrNull() ?: 1
         versionCode = build
         versionName = "0.1.$build"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
