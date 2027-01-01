@@ -1,0 +1,74 @@
+# The real move from build 9 to the URUJ Labs app, on Android 10, 13, 14 and 15.
+# It runs on main because only main can read the cached key that signed build 9, and builds the code
+# on wip, so it never makes a release. Push a change to this file on main (or run it by hand) to start it.
+# Run 1
+name: Move test
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/move-test.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  move:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 33, 34, 35]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: wip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: The key that signed build 9
+        id: key
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/storage-xray-keys/debug.keystore
+          key: storage-xray-keystore-v1
+      - name: Build the old app's last update and the new app
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test -f ~/storage-xray-keys/debug.keystore || { echo "::error::The key that signed build 9 is gone"; exit 1; }
+          mkdir -p apks
+          gh release download build-9 -R "$GITHUB_REPOSITORY" -p '*.apk' -O apks/build9.apk
+          # A version above build 9, so the update installs over it.
+          XRAY_VERSION_CODE=1000 STORAGE_XRAY_DEBUG_KEYSTORE=$HOME/storage-xray-keys/debug.keystore ./gradlew --no-daemon assembleDebug -Pxray.legacy=true
+          cp app/build/outputs/apk/debug/*.apk apks/legacy.apk
+          XRAY_VERSION_CODE=1000 ./gradlew --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/*.apk apks/new.apk
+          BT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)
+          for a in build9 legacy new; do echo "$a: $("$BT"aapt2 dump badging apks/$a.apk | head -1 | cut -c1-90) cert $("$BT"apksigner verify --print-certs apks/$a.apk | grep -m1 'SHA-256 digest' | awk '{print $NF}')"; done
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Move on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: bash tools/e2e/move-test.sh
+      - name: Keep the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: move-api-${{ matrix.api }}
+          path: move-logcat.txt
+          if-no-files-found: ignore
