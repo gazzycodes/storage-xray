@@ -33,9 +33,11 @@ jobs:
         run: |
           echo "KEY-CACHE-HIT=${{ steps.key.outputs.cache-hit }}"
           gh release download build-9 -R "$GITHUB_REPOSITORY" -p '*.apk' -D apk
-          B9=$(keytool -printcert -jarfile apk/*.apk | grep -m1 'SHA256:' | awk '{print $2}')
+          BT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)
+          # apksigner prints the digest in lower-case hex without colons; keytool uses upper case with colons.
+          B9=$("$BT"apksigner verify --print-certs apk/*.apk | grep -m1 'SHA-256 digest' | awk '{print $NF}' | tr a-f A-F | sed 's/../&:/g;s/:$//')
           echo "BUILD9-CERT=$B9"
-          AAPT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)aapt2
+          AAPT="$BT"aapt2
           "$AAPT" dump badging apk/*.apk | grep -E "^package:|application-debuggable" || true
           if [ -f ~/storage-xray-keys/debug.keystore ]; then
             K=$(keytool -list -v -keystore ~/storage-xray-keys/debug.keystore -storepass android | grep -m1 'SHA256:' | awk '{print $2}')
