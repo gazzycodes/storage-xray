@@ -17,7 +17,8 @@ bad() { echo "FAIL: $*"; FAILS=$((FAILS + 1)); }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 shot() {
   [ "$API" = "35" ] || return 0
-  adb exec-out screencap -p > "$W/$1.png" && convert "$W/$1.png" -resize 40% "$W/$1-s.png" || return 0
+  adb exec-out screencap -p > "$W/$1.png" || return 0
+  python3 -c "from PIL import Image; i=Image.open('$W/$1.png'); i.resize((i.width*2//5, i.height*2//5)).save('$W/$1-s.png')" 2>/dev/null || cp "$W/$1.png" "$W/$1-s.png"
   echo "SHOT-BEGIN move-$1.png"; base64 -w 0 "$W/$1-s.png"; echo; echo "SHOT-END"
 }
 grant() {
