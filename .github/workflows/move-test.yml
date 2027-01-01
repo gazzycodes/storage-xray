@@ -1,7 +1,7 @@
 # The real move from build 9 to the URUJ Labs app, on Android 10, 13, 14 and 15.
 # It runs on main because only main can read the cached key that signed build 9, and builds the code
 # on wip, so it never makes a release. Push a change to this file on main (or run it by hand) to start it.
-# Run 2
+# Run 3
 name: Move test
 
 on:
@@ -50,6 +50,8 @@ jobs:
           cp app/build/outputs/apk/debug/*.apk apks/new.apk
           BT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)
           for a in build9 legacy new; do echo "$a: $("$BT"aapt2 dump badging apks/$a.apk | head -1 | cut -c1-90) cert $("$BT"apksigner verify --print-certs apks/$a.apk | grep -m1 'SHA-256 digest' | awk '{print $NF}')"; done
+      - name: Picture tools
+        run: python3 -m pip install --quiet pillow || true
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
