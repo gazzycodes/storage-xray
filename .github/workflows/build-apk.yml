@@ -5,6 +5,8 @@ name: Build APK
 on:
   push:
     branches: [main]
+    # Changes to the workflows alone don't make a release.
+    paths-ignore: ['.github/workflows/**']
   workflow_dispatch:
 
 permissions:
@@ -37,13 +39,12 @@ jobs:
           path: ~/storage-xray-keys/debug.keystore
           key: storage-xray-keystore-v1
 
-      - name: Make the signing key if the cache had none
+      # Never make a new key silently: a build signed with another key can't install over the old one.
+      - name: Stop if the signing key is missing
         run: |
-          mkdir -p ~/storage-xray-keys
           if [ ! -f ~/storage-xray-keys/debug.keystore ]; then
-            keytool -genkeypair -keystore ~/storage-xray-keys/debug.keystore -storepass android \
-              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+            echo "::error::The signing key is missing from the cache. Stopping instead of signing with a new key."
+            exit 1
           fi
           echo "STORAGE_XRAY_DEBUG_KEYSTORE=$HOME/storage-xray-keys/debug.keystore" >> "$GITHUB_ENV"
 

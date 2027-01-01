@@ -1,0 +1,46 @@
+# Checks, without building or releasing anything, whether the signing key that signed the released
+# builds is still in the Actions cache, and whether it matches build 9. Prints only certificate
+# fingerprints, which are public (every APK carries its certificate).
+name: Key check
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/key-check.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Look for the key in the cache
+        id: key
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/storage-xray-keys/debug.keystore
+          key: storage-xray-keystore-v1
+      - name: Compare with build 9
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "KEY-CACHE-HIT=${{ steps.key.outputs.cache-hit }}"
+          gh release download build-9 -R "$GITHUB_REPOSITORY" -p '*.apk' -D apk
+          B9=$(keytool -printcert -jarfile apk/*.apk | grep -m1 'SHA256:' | awk '{print $2}')
+          echo "BUILD9-CERT=$B9"
+          AAPT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)aapt2
+          "$AAPT" dump badging apk/*.apk | grep -E "^package:|application-debuggable" || true
+          if [ -f ~/storage-xray-keys/debug.keystore ]; then
+            K=$(keytool -list -v -keystore ~/storage-xray-keys/debug.keystore -storepass android | grep -m1 'SHA256:' | awk '{print $2}')
+            echo "CACHED-CERT=$K"
+            [ "$K" = "$B9" ] && echo "KEY-MATCHES-BUILD9=yes" || echo "KEY-MATCHES-BUILD9=no"
+          else
+            echo "KEY-MATCHES-BUILD9=no key in cache"
+          fi
