@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit
 class SnapshotWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val ctx = applicationContext
+        if (com.uruj.storagexray.BuildConfig.LEGACY && Prefs(ctx).handedOver) { schedule(ctx); return Result.success() }
         return try {
             val scan = Engine.backgroundSnapshot(ctx)
             if (scan != null) Engine.notifyRules(ctx, Engine.runRules(ctx, scan))
@@ -34,7 +35,11 @@ class SnapshotWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
     companion object {
         private const val NAME = "snapshots"
 
+        fun cancel(ctx: Context) { WorkManager.getInstance(ctx).cancelUniqueWork(NAME) }
+
         fun schedule(ctx: Context) {
+            // The old app stays quiet once its data has moved to the new one.
+            if (com.uruj.storagexray.BuildConfig.LEGACY && Prefs(ctx).handedOver) { WorkManager.getInstance(ctx).cancelUniqueWork(NAME); return }
             val req = PeriodicWorkRequestBuilder<SnapshotWorker>(6, TimeUnit.HOURS, 1, TimeUnit.HOURS)
                 .setConstraints(Constraints.Builder().setRequiresStorageNotLow(false).setRequiresBatteryNotLow(true).build())
                 .build()

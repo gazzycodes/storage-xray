@@ -29,7 +29,21 @@ data class AppMeta(val pkg: String, val label: String, val firstSeen: Long, val 
  */
 class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xray.db", null, 1) {
 
-    override fun onCreate(db: SQLiteDatabase) {
+    override fun onCreate(db: SQLiteDatabase) = createSchema(db)
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+
+    /** Raw access for the transfer file, which copies whole tables. */
+    fun raw(): SQLiteDatabase = writableDatabase
+
+    companion object {
+        @Volatile private var instance: Db? = null
+        fun get(ctx: Context): Db = instance ?: synchronized(this) { instance ?: Db(ctx.applicationContext).also { instance = it } }
+
+        /** Every table this database holds, in an order where nothing points to a table still to come. */
+        val TABLES = listOf("snapshots", "app_sizes", "folder_sizes", "apps", "events", "bin", "budgets", "rules", "photo_prints", "powerlog")
+
+        fun createSchema(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE snapshots(id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, total INTEGER NOT NULL, free INTEGER NOT NULL, reason TEXT)")
         db.execSQL("CREATE INDEX snap_time ON snapshots(time)")
         db.execSQL("CREATE TABLE app_sizes(snap INTEGER NOT NULL, pkg TEXT NOT NULL, app INTEGER, data INTEGER, cache INTEGER)")
@@ -46,9 +60,8 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xray.db", nu
         db.execSQL("CREATE TABLE rules(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, target TEXT, folder TEXT, older_days INTEGER, min_bytes INTEGER, sent TEXT, action TEXT, enabled INTEGER, last_run INTEGER DEFAULT 0, last_count INTEGER DEFAULT 0, last_bytes INTEGER DEFAULT 0)")
         db.execSQL("CREATE TABLE photo_prints(path TEXT PRIMARY KEY, size INTEGER, modified INTEGER, hash INTEGER, sharp REAL, camera INTEGER)")
         db.execSQL("CREATE TABLE powerlog(id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER, kind TEXT, target TEXT, description TEXT, undo TEXT, undone INTEGER DEFAULT 0)")
+        }
     }
-
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
 
     // ---- snapshots ----
 
@@ -357,8 +370,4 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "xray.db", nu
         db.execSQL("DELETE FROM app_sizes"); db.execSQL("DELETE FROM folder_sizes"); db.execSQL("DELETE FROM snapshots"); db.execSQL("DELETE FROM events")
     }
 
-    companion object {
-        @Volatile private var instance: Db? = null
-        fun get(ctx: Context): Db = instance ?: synchronized(this) { instance ?: Db(ctx.applicationContext).also { instance = it } }
-    }
 }

@@ -119,9 +119,16 @@ fun SettingsScreen(vm: XrayViewModel, nav: Nav) {
                     GhostButton("Clear history", color = X.Red) { wipe = true }
                 }
             }
+            SectionHeader("Move and back up")
+            Panel(onClick = { nav.go(Screen.Move) }) {
+                Text(if (BuildConfig.LEGACY) "Move to the new app" else "Back up or bring data in", style = MaterialTheme.typography.bodyLarge)
+                Text(if (BuildConfig.LEGACY) "Storage X-ray now comes from URUJ Labs. Save your data for the new app."
+                    else "Save everything to one file in Download, or bring in a file from another phone or the old app.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
             SectionHeader("About")
             Panel {
-                Text("Storage X-ray ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodyMedium)
+                Text("Storage X-ray ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · URUJ Labs", style = MaterialTheme.typography.bodyMedium)
                 Text("Everything stays on this phone. No account, no ads, no tracking. The app only goes online when you share files to your own computer over Wi-Fi.",
                     style = MaterialTheme.typography.bodySmall)
                 if (o.freedTotal > 0) Text("Freed so far: ${Units.bytes(o.freedTotal)}", color = X.Green, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))

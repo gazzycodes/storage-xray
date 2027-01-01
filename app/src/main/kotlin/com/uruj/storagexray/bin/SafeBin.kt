@@ -29,7 +29,8 @@ class SafeBin(private val ctx: Context) {
 
     companion object {
         /** One lock for every bin change in the process, so a worker's rules and the screen never race. */
-        private val LOCK = Any()
+        /** Held by every bin change, and by a transfer while it swaps the bin table. */
+        val LOCK = Any()
 
         /** Paths the bin never takes: a drive root, the Android folder, and apps' private folders. */
         fun isProtected(path: String, vols: List<com.uruj.storagexray.scan.Volume>): Boolean {

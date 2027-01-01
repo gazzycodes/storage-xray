@@ -89,4 +89,50 @@ class Prefs(ctx: Context) {
     var rulesNotify: Boolean
         get() = p.getBoolean("rules_notify", true)
         set(v) = p.edit().putBoolean("rules_notify", v).apply()
+
+    // ---- moving between app ids (com.uruj.storagexray to com.urujlabs.storagexray) ----
+
+    /** Old app only: its data was handed to the new app, so it stays quiet and acts on nothing. */
+    var handedOver: Boolean
+        get() = p.getBoolean("handed_over", false)
+        set(v) = p.edit().putBoolean("handed_over", v).commit().let { }
+
+    /** The transfer file this app last brought in, so the same one is never brought in twice. */
+    var importedTransferId: String
+        get() = p.getString("imported_transfer_id", "") ?: ""
+        set(v) = p.edit().putString("imported_transfer_id", v).commit().let { }
+
+    var importedAt: Long
+        get() = p.getLong("imported_at", 0)
+        set(v) = p.edit().putLong("imported_at", v).apply()
+
+    /** Every setting with its type, for a transfer file. */
+    fun dump(): Map<String, Any?> = p.all
+
+    /** Writes settings from a transfer file, except the ones that belong to this install. */
+    fun restore(values: Map<String, Any?>) {
+        val e = p.edit()
+        for ((k, v) in values) {
+            if (k in LOCAL_ONLY) continue
+            when (v) {
+                is Boolean -> e.putBoolean(k, v)
+                is Int -> e.putInt(k, v)
+                is Long -> e.putLong(k, v)
+                is Float -> e.putFloat(k, v)
+                is String -> e.putString(k, v)
+                is Set<*> -> e.putStringSet(k, v.filterIsInstance<String>().toSet())
+            }
+        }
+        e.commit()
+    }
+
+    companion object {
+        /**
+         * Settings that describe this install, not the person: whether onboarding ran, Shizuku access
+         * (granted to each app separately), a pending screen-size undo, the move itself, and timers
+         * that should start fresh.
+         */
+        val LOCAL_ONLY = setOf("onboarded", "shizuku_mode", "density_revert", "handed_over", "imported_transfer_id", "imported_at",
+            "last_snapshot_attempt", "last_snapshot_error", "last_scan_at", "last_walk_at", "last_walk_files")
+    }
 }

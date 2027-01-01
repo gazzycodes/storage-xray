@@ -79,6 +79,7 @@ sealed interface Screen {
     data object Lessons : Screen
     data object Settings : Screen
     data object Timeline : Screen
+    data object Move : Screen
 }
 
 /** A tiny back stack. Tabs reset the stack; detail screens push onto it. */
@@ -119,12 +120,16 @@ private fun XrayRootInner(vm: XrayViewModel, route: MutableStateFlow<String>, as
         Onboarding(vm, askRuntime) { vm.finishOnboarding(); onboarded = true }
         return
     }
+    // The old app, once its data has moved, shows only the moved screen.
+    val handedOver by vm.handedOver.collectAsState()
+    if (handedOver) { com.uruj.storagexray.ui.screens.MovedAwayScreen(vm); return }
     val nav = remember { Nav(Screen.Home) }
     val r by route.collectAsState()
     LaunchedEffect(r) {
         when {
             r == "bin" -> nav.go(Screen.Bin)
             r == "rules" -> nav.go(Screen.Rules)
+            r == "move" -> nav.go(Screen.Move)
             r.startsWith("app/") -> nav.go(Screen.App(r.removePrefix("app/")))
         }
         if (r.isNotEmpty()) route.value = ""
@@ -188,6 +193,7 @@ private fun XrayRootInner(vm: XrayViewModel, route: MutableStateFlow<String>, as
                         Screen.Lessons -> LessonsScreen(vm, nav)
                         Screen.Settings -> SettingsScreen(vm, nav)
                         Screen.Timeline -> TimelineScreen(vm, nav)
+                        Screen.Move -> com.uruj.storagexray.ui.screens.MoveScreen(vm, nav, askRuntime)
                     }
                 }
             }

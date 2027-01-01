@@ -1,5 +1,6 @@
 package com.uruj.storagexray.ui.screens
 
+import com.uruj.storagexray.ui.PrimaryButton
 import androidx.compose.ui.graphics.toArgb
 import com.uruj.storagexray.share.CardPart
 import androidx.compose.foundation.clickable
@@ -92,6 +93,7 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
     val report by vm.report.collectAsState()
     var lesson by remember { mutableStateOf<String?>(null) }
     var allInsights by remember { mutableStateOf(false) }
+    val moveHint by vm.moveHint.collectAsState()
     var allWeek by remember { mutableStateOf(false) }
     val shareCard = {
         val l = o.latest
@@ -136,6 +138,40 @@ fun HomeScreen(vm: XrayViewModel, nav: Nav, askRuntime: (String) -> Unit) {
                 IconButton(onClick = { nav.go(Screen.Settings) }) { Icon(Icons.Filled.Settings, "Settings", tint = X.Dim) }
             }
         }
+        // Moving to the URUJ Labs app: one card at the top until the move is finished.
+        moveHint?.let { h -> item {
+            Spacer(Modifier.height(10.dp))
+            Panel(glow = true) {
+                when (h) {
+                    XrayViewModel.MoveHint.HandOver -> {
+                        Kicker("Moving to URUJ Labs", color = X.Amber)
+                        Text("Storage X-ray has a new home", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
+                        Text("Bring your history, safe bin and rules to the new app in about a minute.", style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(10.dp))
+                        PrimaryButton("Start the move", Modifier.fillMaxWidth()) { nav.go(Screen.Move) }
+                    }
+                    is XrayViewModel.MoveHint.BringIn -> {
+                        Kicker("Welcome to the new app", color = X.Amber)
+                        Text(if (h.hasFile) "Your old data is ready to come over" else "Bring over your old Storage X-ray data",
+                            style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
+                        Text(if (h.hasFile) "History, safe bin, rules, budgets and settings, checked as they arrive."
+                            else "The old app saves it first; this shows you how.", style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(10.dp))
+                        PrimaryButton(if (h.hasFile) "Bring it over" else "Show me how", Modifier.fillMaxWidth()) { nav.go(Screen.Move) }
+                    }
+                    XrayViewModel.MoveHint.RemoveOld -> {
+                        Kicker("Almost done", color = X.Green)
+                        Text("Your data is here. Remove the old app?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp))
+                        Text("The old Storage X-ray is still installed. Android asks you to confirm, and your files and safe bin stay.",
+                            style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(10.dp))
+                        PrimaryButton("Remove the old app", Modifier.fillMaxWidth()) {
+                            com.uruj.storagexray.ui.screens.askToRemove(ctx, com.uruj.storagexray.data.Transfer.OLD_PACKAGE)
+                        }
+                    }
+                }
+            }
+        } }
         item {
             GlowRing(
                 fraction = if (total > 0) used.toFloat() / total else 0f, scanning = progress != null,

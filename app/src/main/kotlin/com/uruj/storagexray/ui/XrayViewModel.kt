@@ -28,6 +28,8 @@ import com.uruj.storagexray.data.AppMeta
 import com.uruj.storagexray.data.Db
 import com.uruj.storagexray.data.PowerChange
 import com.uruj.storagexray.data.Prefs
+import com.uruj.storagexray.data.Transfer
+import java.io.File
 import com.uruj.storagexray.data.TimelineEvent
 import com.uruj.storagexray.power.PowerPack
 import com.uruj.storagexray.scan.AppInfo
@@ -149,9 +151,13 @@ class XrayViewModel(app: Application) : AndroidViewModel(app) {
     private var refreshJob: Job? = null
     private var meta: Map<String, AppMeta> = emptyMap()
 
+    /** The old app after its data moved: it shows the moved screen and touches nothing. */
+    private val quiet get() = com.uruj.storagexray.BuildConfig.LEGACY && prefs.handedOver
+
     init {
-        seedRules()
+        if (!quiet) seedRules()
         viewModelScope.launch(Dispatchers.IO) {
+            if (quiet) return@launch
             bin.recover()
             // The app closed while a new screen density waited for "Keep": put the old one back.
             prefs.pendingDensityRevert.toLongOrNull()?.let { id -> revertDensityNow(id) }
@@ -168,6 +174,8 @@ class XrayViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onResume() {
         _perms.value = Perms.state(ctx)
+        checkMove()
+        if (quiet) return
         _shizuku.value = ShizukuShell.state()
         val stale = System.currentTimeMillis() - prefs.lastScanAt > 10 * 60_000L || _scan.value == null
         if (prefs.onboarded && stale && refreshJob?.isActive != true) refresh("open")
@@ -411,6 +419,113 @@ class XrayViewModel(app: Application) : AndroidViewModel(app) {
         prefs.theme = m.name
         com.uruj.storagexray.ui.theme.X.use(m)
     }
+
+    // ---- moving to the URUJ Labs app, and backups ----
+
+    sealed interface MoveHint {
+        /** Old app: offer to hand the data over. */
+        data object HandOver : MoveHint
+        /** New app: the old app or its transfer file is here and nothing has come in yet. */
+        data class BringIn(val hasFile: Boolean) : MoveHint
+        /** New app: the data came in and the old app is still installed. */
+        data object RemoveOld : MoveHint
+    }
+
+    sealed interface MoveState {
+        data object Idle : MoveState
+        data class Working(val text: String) : MoveState
+        data class Saved(val manifest: Transfer.Manifest, val file: File, val handedOver: Boolean) : MoveState
+        data class Done(val result: Transfer.Result.Done) : MoveState
+        data class Already(val at: Long) : MoveState
+        data class Failed(val reason: String) : MoveState
+    }
+
+    private val _moveHint = MutableStateFlow<MoveHint?>(null); val moveHint: StateFlow<MoveHint?> = _moveHint.asStateFlow()
+    private val _handedOver = MutableStateFlow(quiet); val handedOver: StateFlow<Boolean> = _handedOver.asStateFlow()
+    private val _move = MutableStateFlow<MoveState>(MoveState.Idle); val move: StateFlow<MoveState> = _move.asStateFlow()
+    private val _transferFiles = MutableStateFlow<List<Pair<File, Transfer.Manifest>>>(emptyList())
+    val transferFiles: StateFlow<List<Pair<File, Transfer.Manifest>>> = _transferFiles.asStateFlow()
+    private val _oldInstalled = MutableStateFlow(false); val oldInstalled: StateFlow<Boolean> = _oldInstalled.asStateFlow()
+
+    fun checkMove() = viewModelScope.launch(Dispatchers.IO) {
+        val legacy = com.uruj.storagexray.BuildConfig.LEGACY
+        val files = if (Perms.allFiles(ctx)) Transfer.files().mapNotNull { f -> Transfer.readManifest(f)?.let { f to it } } else emptyList()
+        val old = Transfer.oldAppInstalled(ctx)
+        // Once the old app is gone, its transfer file has done its job.
+        if (!legacy && prefs.importedTransferId.isNotEmpty() && !old && Transfer.cleanUpAfterMove(ctx)) say("Removed the transfer file the old app left in Downloads")
+        _transferFiles.value = if (!legacy && prefs.importedTransferId.isNotEmpty() && !old) files.filter { it.first.exists() } else files
+        _oldInstalled.value = old
+        _moveHint.value = when {
+            legacy -> if (prefs.handedOver) null else MoveHint.HandOver
+            prefs.importedTransferId.isEmpty() && (old || files.any { it.second.fromPackage == Transfer.OLD_PACKAGE }) ->
+                MoveHint.BringIn(files.any { it.second.fromPackage == Transfer.OLD_PACKAGE })
+            prefs.importedTransferId.isNotEmpty() && old -> MoveHint.RemoveOld
+            else -> null
+        }
+    }
+
+    /** Old app: save everything for the new app, then go quiet so the two never act on the same safe bin. */
+    fun handOver() = viewModelScope.launch(Dispatchers.IO) {
+        _move.value = MoveState.Working("Saving your history, safe bin, rules and settings…")
+        refreshJob?.cancel()
+        com.uruj.storagexray.work.SnapshotWorker.cancel(ctx)
+        try {
+            val f = File(Transfer.folder(), Transfer.MOVE_FILE)
+            val m = Transfer.export(ctx, f)
+            prefs.handedOver = true
+            _move.value = MoveState.Saved(m, f, handedOver = true)
+        } catch (e: Exception) {
+            com.uruj.storagexray.work.SnapshotWorker.schedule(ctx)
+            _move.value = MoveState.Failed("Nothing changed. ${e.message ?: e.javaClass.simpleName}")
+        }
+        checkMove()
+    }
+
+    /** Old app: show the moved screen once the person has read the result. */
+    fun finishHandOver() { _handedOver.value = quiet }
+
+    /** Old app: take the move back, for example if the new app couldn't be installed. */
+    fun undoHandOver() {
+        prefs.handedOver = false
+        _handedOver.value = false
+        _move.value = MoveState.Idle
+        com.uruj.storagexray.work.SnapshotWorker.schedule(ctx)
+        checkMove()
+        refresh("open")
+    }
+
+    /** Any app: save a backup copy of everything to Downloads. */
+    fun saveBackup() = viewModelScope.launch(Dispatchers.IO) {
+        _move.value = MoveState.Working("Saving a copy of everything…")
+        try {
+            val day = java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US).format(java.util.Date())
+            val f = File(Transfer.folder(), "storage-xray-backup-$day.sxr")
+            _move.value = MoveState.Saved(Transfer.export(ctx, f), f, handedOver = false)
+        } catch (e: Exception) {
+            _move.value = MoveState.Failed("Couldn't save the copy. ${e.message ?: e.javaClass.simpleName}")
+        }
+        checkMove()
+    }
+
+    fun bringIn(file: File) = viewModelScope.launch(Dispatchers.IO) {
+        _move.value = MoveState.Working("Bringing your data in…")
+        refreshJob?.cancel()
+        _move.value = when (val r = Transfer.import(ctx, file)) {
+            is Transfer.Result.Done -> {
+                runCatching { com.uruj.storagexray.ui.theme.ThemeMode.valueOf(prefs.theme) }.getOrNull()?.let {
+                    kotlinx.coroutines.withContext(Dispatchers.Main) { com.uruj.storagexray.ui.theme.X.use(it) }
+                }
+                com.uruj.storagexray.work.SnapshotWorker.schedule(ctx)
+                loadFromDb()
+                MoveState.Done(r)
+            }
+            is Transfer.Result.Already -> MoveState.Already(r.at)
+            is Transfer.Result.Failed -> MoveState.Failed(r.reason)
+        }
+        checkMove()
+    }
+
+    fun resetMove() { _move.value = MoveState.Idle }
 
     fun finishOnboarding() {
         prefs.onboarded = true
