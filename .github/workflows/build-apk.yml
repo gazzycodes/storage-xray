@@ -30,34 +30,63 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # Keep the same signing key across builds, so a new build installs over the old one as an update
-      # instead of failing with "App not installed". The key is made on the first build and kept in the
-      # Actions cache, which GitHub keeps while it is used at least once a week.
-      - name: Reuse the signing key
-        uses: actions/cache@v4
+      # The app is signed with the URUJ Labs key, kept as two repository secrets. The build stops if they
+      # are missing or hold another key, because a build signed with a different key can't install over
+      # the last one. The certificate's fingerprint is pinned in .github/release-cert.sha256 (public).
+      - name: The URUJ Labs signing key
+        env:
+          KS: ${{ secrets.STORAGE_XRAY_KEYSTORE }}
+          PW: ${{ secrets.STORAGE_XRAY_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KS" ] || [ -z "$PW" ]; then
+            echo "::error::The STORAGE_XRAY_KEYSTORE and STORAGE_XRAY_KEYSTORE_PASSWORD secrets are missing. Stopping instead of signing with another key."
+            exit 1
+          fi
+          mkdir -p ~/storage-xray-keys
+          printf '%s' "$KS" | base64 -d > ~/storage-xray-keys/release.p12
+          FP=$(keytool -list -v -keystore ~/storage-xray-keys/release.p12 -storepass "$PW" -alias storagexray | grep -m1 'SHA256:' | awk '{print $2}')
+          [ -n "$FP" ] || { echo "::error::The keystore didn't open with that password, or has no key named storagexray."; exit 1; }
+          PIN=$(tr -d ' \n' < .github/release-cert.sha256 2>/dev/null || true)
+          if [ -z "$PIN" ]; then
+            echo "::warning::No pinned certificate yet. This key's SHA-256 is $FP; pin it in .github/release-cert.sha256."
+          elif [ "$FP" != "$PIN" ]; then
+            echo "::error::The secret holds another key ($FP), not the pinned one ($PIN). Stopping."
+            exit 1
+          fi
+          echo "URUJ Labs key: $FP"
+          echo "STORAGE_XRAY_RELEASE_KEYSTORE=$HOME/storage-xray-keys/release.p12" >> "$GITHUB_ENV"
+          echo "STORAGE_XRAY_RELEASE_PASSWORD=$PW" >> "$GITHUB_ENV"
+
+      # The old app's last update (com.uruj.storagexray), signed with the key that signed builds 1 to 9,
+      # which lives only in the Actions cache. It is added while that key lasts; never with a new key.
+      - name: The old app's key
+        id: oldkey
+        uses: actions/cache/restore@v4
         with:
           path: ~/storage-xray-keys/debug.keystore
           key: storage-xray-keystore-v1
 
-      # Never make a new key silently: a build signed with another key can't install over the old one.
-      - name: Stop if the signing key is missing
-        run: |
-          if [ ! -f ~/storage-xray-keys/debug.keystore ]; then
-            echo "::error::The signing key is missing from the cache. Stopping instead of signing with a new key."
-            exit 1
-          fi
-          echo "STORAGE_XRAY_DEBUG_KEYSTORE=$HOME/storage-xray-keys/debug.keystore" >> "$GITHUB_ENV"
-
       - name: Unit tests (core)
         run: ./gradlew --no-daemon :core:test
 
-      - name: Build the APK
-        run: ./gradlew --no-daemon assembleDebug
-
-      - name: Rename the APK
+      - name: Build the APKs
         run: |
           mkdir -p out
+          ./gradlew --no-daemon assembleDebug
           cp app/build/outputs/apk/debug/*.apk "out/StorageXray-${{ github.run_number }}.apk"
+          BT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)
+          if [ -f ~/storage-xray-keys/debug.keystore ]; then
+            OLDFP=$(keytool -list -v -keystore ~/storage-xray-keys/debug.keystore -storepass android | grep -m1 'SHA256:' | awk '{print $2}')
+            if [ "$OLDFP" = "B2:4A:0A:65:97:DF:F9:59:F8:1E:01:F6:61:5F:D0:FF:DD:15:AB:58:2A:41:7A:F2:B9:54:E7:B1:5C:5A:84:B0" ]; then
+              STORAGE_XRAY_DEBUG_KEYSTORE=$HOME/storage-xray-keys/debug.keystore ./gradlew --no-daemon assembleDebug -Pxray.legacy=true
+              cp app/build/outputs/apk/debug/*.apk "out/Old-app-last-update-${{ github.run_number }}.apk"
+            else
+              echo "::warning::The cached old key isn't the one that signed builds 1 to 9; leaving out the old app's update."
+            fi
+          else
+            echo "::warning::The old app's key has expired from the cache; leaving out the old app's update."
+          fi
+          for a in out/*.apk; do echo "$a: $("$BT"aapt2 dump badging "$a" | head -1 | cut -c1-80)"; done
           ls -la out
 
       - uses: actions/upload-artifact@v4
@@ -69,7 +98,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "build-${{ github.run_number }}" out/*.apk \
-            --title "Storage X-ray build ${{ github.run_number }}" \
-            --notes "Build of commit ${GITHUB_SHA::7}. Open this page on your phone and tap the .apk file to download and install it." \
-            --latest
+          N=${{ github.run_number }}
+          NOTES="Build of commit ${GITHUB_SHA::7}. Open this page on your phone and tap StorageXray-$N.apk to install Storage X-ray by URUJ Labs (com.urujlabs.storagexray)."
+          if ls out/Old-app-last-update-*.apk >/dev/null 2>&1; then
+            NOTES="$NOTES
+
+          Still have the old Storage X-ray (build 9 or earlier)? Install Old-app-last-update-$N.apk first, open it and tap Save my data for the new app. Then install StorageXray-$N.apk and tap Bring it over."
+          fi
+          gh release create "build-$N" out/*.apk --title "Storage X-ray build $N" --notes "$NOTES" --latest
